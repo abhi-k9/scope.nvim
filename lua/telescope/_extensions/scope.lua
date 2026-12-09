@@ -38,11 +38,13 @@ local function scope_buffers(opts)
         cwd_only = opts.only_cwd
     end
     local cwd = cwd_only and vim.fn.getcwd() or opts.cwd
+    -- A trailing separator keeps cwd=/work/app from also matching /work/app-old.
     local prefix = cwd and comparable_path(vim.fn.fnamemodify(cwd, ":p")):gsub("/+$", "") .. "/"
     local current = vim.api.nvim_get_current_buf()
     local alternate = vim.fn.bufnr("#")
     local buffers = {}
     local max_bufnr = 0
+    -- Join ownership with live metadata once. Wiped IDs in inactive snapshots produce no row.
     for _, info in ipairs(vim.fn.getbufinfo()) do
         local buf = info.bufnr
         if
@@ -61,6 +63,7 @@ local function scope_buffers(opts)
     end
 
     if opts.sort_mru or opts.sort_lastused then
+        -- sort_lastused pins the current (%) and alternate (#) buffers ahead of any MRU ordering.
         local priority = { ["%"] = 1, ["#"] = 2, [" "] = 3 }
         table.sort(buffers, function(a, b)
             if opts.sort_lastused and a.flag ~= b.flag then
@@ -91,6 +94,7 @@ local function scope_buffers(opts)
                     if not selection or not vim.api.nvim_buf_is_valid(selection.bufnr) then
                         return
                     end
+                    -- Dismiss the prompt first so CTRL-W opens the buffer in the invoking window.
                     actions.close(prompt_buf)
                     local tab = owner[selection.bufnr]
                     if switch_tab and tab and vim.api.nvim_tabpage_is_valid(tab) then

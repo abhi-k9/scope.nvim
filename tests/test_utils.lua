@@ -1,6 +1,8 @@
 local M = {}
 local temp_dir
 
+-- Compare membership independently of enumeration order. Sorting copies preserves
+-- the order in the actual cache for subsequent assertions.
 function M.assert_names(names, expected, label)
     local actual = vim.deepcopy(names)
     local wanted = vim.deepcopy(expected)
@@ -27,6 +29,8 @@ function M.temp_file(name, lines)
     return path
 end
 
+-- Session round-trip tests reuse the files on disk but need fresh buffers and an empty Scope cache.
+-- Also used by setup/teardown. Closing tabs can fire handlers, so clear the cache afterwards.
 function M.reset_nvim_session()
     vim.cmd("silent! tabonly!")
     for _, buf in ipairs(vim.api.nvim_list_bufs()) do

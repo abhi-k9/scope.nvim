@@ -5,6 +5,8 @@ local utils = require("scope.utils")
 
 local M = {}
 
+-- Neovim 0.6 registers the same tab handlers through Ex autocommands.
+-- Keep these events in sync with _setup() when changing tab tracking.
 function M._setup_legacy()
     vim.cmd([[
     augroup ScopeAU
@@ -19,6 +21,7 @@ function M._setup_legacy()
 end
 
 function M._setup()
+    -- Recreating the named group clears old callbacks when setup() runs again.
     local group = vim.api.nvim_create_augroup("ScopeAU", {})
     vim.api.nvim_create_autocmd("BufEnter", { group = group, callback = core.on_buf_enter })
     vim.api.nvim_create_autocmd("TabEnter", { group = group, callback = core.on_tab_enter })

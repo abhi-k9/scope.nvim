@@ -4,6 +4,9 @@ function U.is_minimum_version(major, minor, patch)
     return vim.fn.has(string.format("nvim-%d.%d.%d", major, minor, patch)) == 1
 end
 
+---Return the live listed buffer IDs, including listed buffers with no window.
+---TabLeave scans every buffer, so use the native buflisted() predicate for this hot path.
+---@return integer[]
 function U.get_valid_buffers()
     local ids = {}
     local buflisted = vim.fn.buflisted
@@ -15,6 +18,9 @@ function U.get_valid_buffers()
     return ids
 end
 
+---Convert a cached group to session names. Wiped IDs can remain in an inactive tab's snapshot.
+---@param buf_nums integer[]
+---@return string[] names Unnamed buffers contribute an empty string, which restore skips.
 function U.get_buffer_names(buf_nums)
     local buf_names = {}
     for _, buf in ipairs(buf_nums) do

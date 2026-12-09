@@ -25,6 +25,8 @@ function M.deserialize_state(state)
             cache[tab] = utils.get_buffer_ids(scope_state.cache[i])
         end
     end
+    -- Resolve every group before replacing the live list. on_tab_enter() then
+    -- relists the restored current tab and runs its normal enter hooks.
     for _, buf in ipairs(utils.get_valid_buffers()) do
         vim.bo[buf].buflisted = false
     end
@@ -53,12 +55,14 @@ function M.serialize_state(last_tab)
     return vim.json.encode(state)
 end
 
+---Read the global restored by :source. A session with no ScopeState value needs no work here.
 function M.load_state()
     if vim.g.ScopeState ~= nil then
         M.deserialize_state(vim.g.ScopeState)
     end
 end
 
+---Store the current tab's position for :mksession, which persists ScopeState with 'globals'.
 function M.save_state()
     vim.g.ScopeState = M.serialize_state(vim.api.nvim_get_current_tabpage())
 end

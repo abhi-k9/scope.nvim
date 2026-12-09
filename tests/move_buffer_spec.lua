@@ -21,6 +21,7 @@ describe("ScopeMoveBuf", function()
         local buf = vim.api.nvim_get_current_buf()
         vim.cmd.tabnew(other)
         local target = vim.api.nvim_get_current_tabpage()
+        -- Move the destination to display position 1 while retaining its original tab handle.
         vim.cmd("tabmove 0")
         vim.api.nvim_set_current_tabpage(source)
         vim.cmd("ScopeMoveBuf 1")

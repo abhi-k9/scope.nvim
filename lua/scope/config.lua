@@ -22,6 +22,9 @@ local config = {
     },
 }
 
+---Apply top-level options to the table shared by the command and event handlers.
+---Supplying hooks replaces the previous hook table. Omitted top-level options keep their values.
+---@param overrides? scope.Config
 function config.setup(overrides)
     for k, v in pairs(overrides or {}) do
         config[k] = v

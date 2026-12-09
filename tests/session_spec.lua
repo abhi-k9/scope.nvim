@@ -19,6 +19,7 @@ describe("session state", function()
         vim.cmd.edit(files[4])
         vim.api.nvim_set_current_tabpage(tab1)
 
+        -- Scope encodes membership in memory. The subsequent :mksession must carry it across the reset.
         vim.cmd.ScopeSaveState()
         local saved = vim.json.decode(vim.g.ScopeState)
         test_utils.assert_names(saved.cache[1], { files[1], files[2] }, "saved tab 1")

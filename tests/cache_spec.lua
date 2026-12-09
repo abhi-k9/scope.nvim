@@ -14,6 +14,7 @@ describe("tab buffer cache", function()
         local tab = vim.api.nvim_get_current_tabpage()
         assert.equals(0, vim.fn.buflisted(shared_buf))
 
+        -- Opening by ID can select a buffer unlisted by TabLeave. BufEnter should adopt just this one.
         vim.cmd("buffer " .. shared_buf)
 
         assert.equals(tab, vim.api.nvim_get_current_tabpage())

@@ -119,14 +119,4 @@ require("resession").setup({
 
 ## Development
 
-Run the headless test suite from the repository root with Neovim and a checkout of plenary.nvim. Adjust the runtime path to your Plenary checkout.
-
-```sh
-nvim --headless -u NONE -i NONE --cmd 'set rtp+=../plenary.nvim' \
-  -c 'runtime plugin/plenary.vim' -c 'PlenaryBustedDirectory tests'
-stylua --check lua tests
-```
-
-Set `TELESCOPE_PATH` to the absolute path of a compatible Telescope checkout to include the picker integration test.
-
-For changes to session handling, run just `:PlenaryBustedFile tests/session_spec.lua`. It includes a round trip for `hidden 100%.txt` with fresh buffer and tab handles.
+To run Scope from a checkout, trace a tab switch through the event handlers, or find the spec for a change, start with the [contributor guide](CONTRIBUTING.md).

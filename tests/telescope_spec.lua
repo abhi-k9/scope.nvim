@@ -27,6 +27,7 @@ describe("Telescope scope buffers", function()
         local shared = vim.api.nvim_get_current_buf()
         vim.cmd("tab sb")
         local second_tab = vim.api.nvim_get_current_tabpage()
+        -- Model a wipe in an inactive tab between its last snapshot and opening the picker.
         local stale = vim.fn.bufadd(project .. "/wiped.lua")
         table.insert(require("scope.core").cache[first_tab], stale)
         vim.api.nvim_buf_delete(stale, { force = true })

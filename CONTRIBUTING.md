@@ -1,0 +1,53 @@
+# Working on Scope.nvim
+
+## Run the checkout
+
+Use Neovim 0.12.6 to reproduce the development examples. Scope itself runs inside Neovim. Plenary supplies the test runner, and Telescope is optional for its picker spec.
+
+```sh
+git clone https://github.com/abhi-k9/scope.nvim.git
+git clone --depth 1 https://github.com/nvim-lua/plenary.nvim.git
+cd scope.nvim
+nvim -u NONE -i NONE --cmd "lua vim.opt.runtimepath:prepend(vim.fn.getcwd())" -c "lua require('scope').setup()"
+```
+
+This starts Neovim with the local checkout and your personal configuration disabled. Try `:edit first.lua`, `:tabnew second.lua`, then `:tabprevious`. Run `:ls` to see the active tab's listed buffers and `:ScopeList` to inspect membership across both tabs. Use `:autocmd ScopeAU` to see which handlers Scope registered.
+
+## Follow a tab switch
+
+Start in [init.lua](lua/scope/init.lua), where `setup()` connects Neovim events to the handlers in [core.lua](lua/scope/core.lua).
+
+1. **While editing**, the active tab's list lives in Neovim's `buflisted` flags. Opening a buffer from an inactive tab by number can add it to the active tab too. Both tabs then refer to the same buffer ID and its edits.
+2. **On `TabLeave`**, Scope collects the listed IDs into `core.cache[tab_handle]` before unlisting them. Changing tabs can leave a file hidden and still loaded. Closing or wiping that file later can invalidate an ID in an inactive snapshot.
+3. **On `TabEnter`**, Scope relists the valid buffers in the destination's snapshot. To inspect the live active list, use `require("scope.utils").get_valid_buffers()`. To update its cache entry without firing the tab hooks, use `core.revalidate()`.
+
+Tab handles remain stable across `:tabmove`. The number a user sees in `:tabs` can change. Commands resolve display numbers to handles, while session files store groups in display order so they can be restored into a new process. A buffer can belong to multiple groups.
+
+## Find the code and its tests
+
+| If you are changing… | Start here | Exercise it with |
+| --- | --- | --- |
+| Setup, options, or hooks | [init.lua](lua/scope/init.lua), [config.lua](lua/scope/config.lua) | `tests/cache_spec.lua`, `tests/session_spec.lua` |
+| Tab membership, moving a window, or `:ScopeMoveBuf` | [core.lua](lua/scope/core.lua) | `tests/cache_spec.lua`, `tests/new_tab_spec.lua`, `tests/move_buffer_spec.lua` |
+| Closing a buffer or recovering from `:bdelete` | [core.lua](lua/scope/core.lua) | `tests/close_buffer_spec.lua`, `tests/shared_buffer_spec.lua` |
+| Session JSON, literal filenames, or Resession's payload | [session.lua](lua/scope/session.lua), [utils.lua](lua/scope/utils.lua), [Resession extension](lua/resession/extensions/scope.lua) | `tests/session_spec.lua` covers Scope's save and restore API |
+| Cross-tab picking, filtering, or selection | [Telescope extension](lua/telescope/_extensions/scope.lua) | `tests/telescope_spec.lua` |
+
+## Run tests
+
+From the repository root, run one spec in a fresh Neovim process. Substitute the relevant spec path from the table.
+
+```sh
+nvim --headless -u NONE -i NONE --cmd "set rtp+=.,../plenary.nvim" -c "lua require('plenary.busted').run('tests/cache_spec.lua')"
+```
+
+To run the whole suite, let Plenary start a clean Neovim process for each spec file. Set `TELESCOPE_PATH` to the absolute path of a compatible Telescope checkout to include the picker test. With Telescope unavailable, that spec reports pending.
+
+```sh
+nvim --headless -u NONE -i NONE --cmd "set rtp+=../plenary.nvim" -c "runtime plugin/plenary.vim" -c "PlenaryBustedDirectory tests { minimal_init = 'NONE' }"
+stylua --check lua tests
+```
+
+Use `test_utils.setup` and `test_utils.teardown` around each new case. They provide temporary files and reset tabs, buffers, and Scope's cache. Trigger changes with real editor commands so Neovim supplies the event order. For membership bugs, assert the cached owners and the live `buflisted` flags after switching back. For session changes, recreate tabs and buffers before restoring so old handles cannot make a broken round trip pass. [Test helpers](tests/test_utils.lua)
+
+The README contains the user walkthrough. Neovim's command, option, and session API reference lives in [doc/scope.txt](doc/scope.txt).

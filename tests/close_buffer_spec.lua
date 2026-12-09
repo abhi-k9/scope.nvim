@@ -38,6 +38,7 @@ describe("close_buffer", function()
     end)
 
     it("ignores a target scoped only to another tab", function()
+        -- The buffer number remains valid globally. Its membership in the current tab is the guard.
         vim.cmd.edit(test_utils.temp_file("other.lua"))
         local other = vim.api.nvim_get_current_buf()
         vim.cmd.tabnew(test_utils.temp_file("current.lua"))

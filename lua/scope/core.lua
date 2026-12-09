@@ -7,6 +7,7 @@ local M = {}
 ---For the active tab, 'buflisted' is authoritative until the next snapshot.
 ---@type table<integer, integer[]>
 M.cache = {}
+---Handle of the tab captured on TabLeave, initially 0. A window move uses it to find the source tab.
 M.last_tab = 0
 
 function M.on_buf_enter()
@@ -26,11 +27,12 @@ end
 function M.on_tab_new_entered()
     local buf = vim.api.nvim_get_current_buf()
     vim.bo[buf].buflisted = true
-    -- :tab sb shares the buffer between tabs. Moving a split with CTRL-W T can also leave
-    -- another window showing it in the source tab (see tests/new_tab_spec.lua).
+    -- CTRL-W T briefly leaves the new tab before TabNewEntered, giving it a snapshot.
+    -- A plain :tab sb normally has no destination snapshot yet and keeps the source membership.
     if not M.cache[vim.api.nvim_get_current_tabpage()] or not M.cache[M.last_tab] then
         return
     end
+    -- If another source window still shows the moved buffer, both tabs own it.
     for _, win in ipairs(vim.api.nvim_tabpage_list_wins(M.last_tab)) do
         if vim.api.nvim_win_get_buf(win) == buf then
             return
@@ -41,6 +43,7 @@ function M.on_tab_new_entered()
     end, M.cache[M.last_tab])
 end
 
+---Relist the destination's surviving buffers. An inactive tab may still reference a wiped buffer.
 function M.on_tab_enter()
     if config.hooks.pre_tab_enter ~= nil then
         config.hooks.pre_tab_enter()
@@ -59,6 +62,7 @@ function M.on_tab_enter()
     end
 end
 
+---Capture the outgoing tab after its pre-hook, while its buffers are still listed.
 function M.on_tab_leave()
     if config.hooks.pre_tab_leave ~= nil then
         config.hooks.pre_tab_leave()
@@ -88,7 +92,8 @@ function M.on_tab_closed()
     end
     for tab, buffers in pairs(M.cache) do
         if not open_tabs[tab] then
-            -- Wait for :bdelete to finish before recovering buffers from an inactive tab it closed.
+            -- :bdelete can close the other tab while its shared buffer is still listed.
+            -- Keep that tab's snapshot for the scheduled check even after removing its cache entry.
             if vim.bo[current_buf].buflisted and vim.tbl_contains(buffers, current_buf) then
                 vim.schedule(function()
                     if vim.api.nvim_buf_is_valid(current_buf) and vim.bo[current_buf].buflisted then
@@ -97,6 +102,8 @@ function M.on_tab_closed()
                     if vim.api.nvim_get_current_tabpage() ~= current_tab then
                         return
                     end
+                    -- Recover into the unnamed, unmodified replacement left by deletion.
+                    -- A named, special or edited buffer may already be the user's new destination.
                     local replacement = vim.api.nvim_get_current_buf()
                     if
                         vim.api.nvim_buf_get_name(replacement) ~= ""
@@ -135,6 +142,7 @@ function M.revalidate()
 end
 
 function M.print_summary()
+    -- Report which tabs had snapshots before this command refreshes the active one.
     local tabs = vim.api.nvim_list_tabpages()
     local tab_is_cached = {}
     local cached_tabs = 0
@@ -202,6 +210,7 @@ function M.close_buffer(opts)
         return
     end
 
+    -- A hidden buffer can belong to another tab even when none of its windows display it.
     local shared = false
     for other, cached in pairs(M.cache) do
         if other ~= tab and vim.tbl_contains(cached, buf) then
@@ -235,6 +244,8 @@ function M.close_buffer(opts)
     M.revalidate()
 end
 
+---Command adapter for :ScopeMoveBuf. Lua callers with a tab handle can call move_buf() directly.
+---@param opts {args: string}
 function M.move_current_buf(opts)
     if not vim.bo.buflisted then
         return

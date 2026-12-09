@@ -55,6 +55,7 @@ describe("new tab buffers", function()
     end)
 
     it("removes a moved buffer from the original tab after <C-W>T (#25)", function()
+        -- Give the split its own buffer so moving the window removes its last view in the source tab.
         vim.cmd.edit(test_utils.temp_file("retained.lua"))
         local retained_buf = vim.api.nvim_get_current_buf()
         vim.cmd.vsplit()

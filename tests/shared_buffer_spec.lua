@@ -20,6 +20,8 @@ describe("shared tab buffers", function()
             assert.equals(shared_buf, vim.api.nvim_win_get_buf(win))
         end
 
+        -- TabClosed fires inside :bdelete. The scheduled recovery can choose the retained
+        -- buffer only after Neovim has finished deleting the shared one.
         vim.cmd.bdelete()
 
         assert.is_true(
