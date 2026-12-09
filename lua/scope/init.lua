@@ -34,6 +34,8 @@ function M._setup()
     vim.api.nvim_create_user_command("ScopeMoveBuf", core.move_current_buf, { nargs = "?" })
 end
 
+---Register tab tracking before opening tabs or loading a session.
+---@param overrides? scope.Config
 function M.setup(overrides)
     config.setup(overrides)
     if utils.is_minimum_version(0, 7, 0) then

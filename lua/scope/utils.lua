@@ -24,6 +24,11 @@ function U.get_buffer_names(buf_nums)
     return buf_names
 end
 
+---Resolve one tab's saved names in order, skipping unnamed entries and duplicate IDs.
+---Pass literal filenames, including spaces and percent signs, directly to bufadd().
+---It may fire BufNew while creating an unloaded buffer.
+---@param buf_names string[]
+---@return integer[] buffers
 function U.get_buffer_ids(buf_names)
     local ids = {}
     local seen = {}
@@ -41,6 +46,8 @@ function U.get_buffer_ids(buf_names)
     return ids
 end
 
+---Compatibility entry point for callers that only need the buffers to exist.
+---@param buf_names string[]
 function U.open_bufs_if_closed(buf_names)
     U.get_buffer_ids(buf_names)
 end

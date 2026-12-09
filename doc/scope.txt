@@ -1,0 +1,97 @@
+*scope.txt*                 Per-tab buffer lists for Neovim
+
+                                                                 *scope.nvim*
+Scope changes 'buflisted' when you switch tabs. Use |:ls| for the active
+tab, |:ScopeList| for all tabs, and `:ls!` to include unlisted buffers.
+
+Setup ~
+Load Scope during startup, before opening tabs or sourcing a session. >lua
+    require("scope").setup()
+<
+Commands require Neovim 0.7 or newer. Neovim 0.6 supports basic tab
+scoping through autocommands.
+
+Commands ~
+                                                                 *:ScopeList*
+:ScopeList              Show the file names and buffer numbers in each tab.
+                        On first use, "not cached" means Scope had no
+                        snapshot for that tab when the command started.
+                        The active tab's files come from its live list.
+
+                                                              *:ScopeMoveBuf*
+:ScopeMoveBuf [tab_nr]  Move the current listed buffer to an existing tab.
+                        Use the tab number shown by |:tabs|. Omit the number
+                        to choose it at a prompt. You stay in the source
+                        tab. If this was its only listed buffer, both tabs
+                        keep it so the source window can keep showing it.
+
+                                                            *:ScopeSaveState*
+:ScopeSaveState         Put the current tab scopes in g:ScopeState. Run
+                        before |:mksession| with "buffers", "tabpages" and
+                        "globals" in 'sessionoptions'.
+
+                                                            *:ScopeLoadState*
+:ScopeLoadState         Apply g:ScopeState after sourcing the session file.
+                        To run this automatically on |SessionLoadPost|, set
+                        restore_state = true in setup() (default false).
+                        Choose one restore hook per session load.
+
+Closing a scoped buffer ~                                *scope-close-buffer*
+Use this helper when the same buffer may belong to several tabs. >lua
+    require("scope.core").close_buffer({ ask = true })
+<
+    buf     Buffer number. Omit it or pass 0 for the current buffer.
+    ask     Prompt before quitting the last tab. Default false.
+    force   Allow deletion of a modified buffer. On the final tab with one
+            listed buffer, this allows `:qall!`. Default false.
+
+A shared buffer stays available to the other tabs. An unshared buffer is
+deleted. Closing the last listed buffer of a tab also closes that tab.
+The helper ignores a buffer outside the active tab's list.
+
+Telescope ~                                                 *scope-telescope*
+Load the extension after setting up Telescope. >lua
+    require("telescope").load_extension("scope")
+<
+Use :Telescope scope buffers to list buffers across tabs. Press <CR> to
+visit a tab that owns the selection. The picker prefers the current tab,
+then the first owning tab in display order. Press CTRL-W to open the
+selection in the current window and include it in this tab.
+
+Use cwd_only=true to restrict results to the current working directory and
+its descendants. show_all_buffers=false filters out unloaded buffers.
+
+Session integration ~                                     *scope-session-api*
+For managers that store their own session data, save the string returned by
+Scope alongside the editor layout. >lua
+    local session = require("scope.session")
+    local state = session.serialize_state()
+<
+After recreating the tabs in their saved order, apply the stored string. >lua
+    require("scope.session").deserialize_state(state)
+<
+Scope matches tabs by display position. A named buffer can belong to several
+tabs. A hidden file with a name such as "notes 100%.txt" can be recreated
+unloaded and will be listed when you enter its tab. Unnamed buffers have no
+filename to restore. The host recreates windows and decides how to handle
+files missing from the saved groups. Save edits separately.
+
+Resolving a single tab's files ~                           *scope-buffer-ids*
+If your integration manages visibility itself, resolve one tab's saved
+filenames before updating its scope. >lua
+    local buffers = require("scope.utils").get_buffer_ids(names)
+<
+Pass the literal paths from |nvim_buf_get_name()|. The helper reuses
+existing buffers and adds missing ones unloaded. It skips empty names and
+returns each buffer number once, in first-seen order. The caller decides
+which entries to restore and when to publish the new tab map. Adding a
+buffer can trigger |BufNew| autocommands during this call.
+
+Tab hooks ~                                                     *scope-hooks*
+Pass functions in the hooks table of setup(). Each takes no arguments.
+    pre_tab_leave / post_tab_leave    Around saving and unlisting buffers.
+    pre_tab_enter / post_tab_enter    Around relisting the tab's buffers.
+    pre_tab_close / post_tab_close    Around cache cleanup on |TabClosed|.
+Restoring session state also runs the enter hooks to apply the active list.
+
+vim:tw=78:ts=8:noet:ft=help:norl:

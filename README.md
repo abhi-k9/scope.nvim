@@ -1,8 +1,6 @@
 # Scope.nvim
 
-Scope gives each Neovim tab page its own list of buffers. Open a few files in one tab, run `:tabnew`, and open another file. Use `:ls`, `:bnext`, and `:bprevious` to browse the active tab's files. Switch back with `:tabprevious` to recover the first list.
-
-Scope tracks Neovim's `buflisted` option as you switch tabs. Splits in a tab share its list. Opening the same buffer in two tabs shares the edits between them.
+Scope gives each Neovim tab page its own list of buffers. Use `:ls`, `:bnext`, and `:bprevious` to browse the files in the active tab. Splits in a tab share its list. Opening the same buffer in two tabs shares the edits between them.
 
 <img width="928" height="496" alt="Switching between two tabs and cycling through each tab's buffers" src="https://github.com/user-attachments/assets/35e952db-1f00-4be0-98cd-fc50cfbcf5e2" />
 
@@ -17,6 +15,23 @@ With lazy.nvim, load Scope at startup so it sees the first tab change.
 ```
 
 With another package manager, install `abhi-k9/scope.nvim` and call `require("scope").setup()` in your configuration. The commands below require Neovim 0.7 or newer. Neovim 0.6 has basic tab scoping through autocommands.
+
+## Try it in two tabs
+
+Starting in a fresh Neovim instance with Scope enabled, run these commands one at a time.
+
+```vim
+:edit app.lua
+:edit notes.md
+:tabnew test.lua
+:ScopeList
+:tabprevious
+:ScopeMoveBuf 2
+:tabnext
+:ls
+```
+
+The first `:ScopeList` shows `app.lua` and `notes.md` in tab 1 and `test.lua` in tab 2. Back in tab 1, `:ScopeMoveBuf 2` moves the current buffer, `notes.md`. The final `:ls` in tab 2 shows `test.lua` and `notes.md`. To share the current buffer with a new tab, use `:tab sb`.
 
 ## Commands
 
@@ -35,7 +50,7 @@ vim.keymap.set("n", "<leader>bd", function()
 end, { desc = "Close scoped buffer" })
 ```
 
-The helper accepts `buf` (default current buffer), `ask` (default false), and `force` (default false). It removes a shared buffer from this tab and deletes a buffer owned only by this tab. Closing the last listed buffer closes the tab. On the final tab, Neovim's usual unsaved-change checks apply unless you pass `force = true`.
+The helper accepts `buf` (default current buffer), `ask` (default false), and `force` (default false). It removes a shared buffer from this tab and deletes a buffer owned only by this tab. Closing the last listed buffer closes the tab. On the final tab, Neovim's usual unsaved-change checks apply unless you pass `force = true`. For command and option details inside Neovim, use `:help scope.nvim`.
 
 ## Hooks
 
@@ -67,7 +82,9 @@ Press **Enter** to open the selected buffer in a tab that owns it. If the curren
 
 ### Native sessions and session managers
 
-Scope saves named buffer membership by tab position. Neovim or the session manager restores the tab layout. Include `globals` so `:mksession` writes the serialized scope data. Appending preserves your other session options.
+Scope remembers which named buffers belong to each tab, including files hidden behind another buffer. Neovim or your session manager recreates the tab layout. Write edited files before quitting if you want their contents on disk.
+
+Add these session options to your configuration. `globals` lets `:mksession` write Scope's snapshot, and appending keeps your other session options.
 
 ```lua
 vim.opt.sessionoptions:append({ "buffers", "tabpages", "globals" })
@@ -83,7 +100,7 @@ To automate the last step, set `restore_state = true` in Scope's setup options. 
 | auto-session | `pre_save_cmds = { "ScopeSaveState" }`, `post_restore_cmds = { "ScopeLoadState" }` |
 | nvim-possession | `save_hook = function() vim.cmd("ScopeSaveState") end`, `post_hook = function() vim.cmd("ScopeLoadState") end` |
 
-Custom session managers can call `require("scope.session").serialize_state()` to get a JSON string, then pass that string to `deserialize_state(state)` after recreating the tabs in their original order. Unnamed buffers have no persistent filename.
+For a custom session manager, see `:help scope-session-api` for the Lua save and restore sequence, including how hidden files and shared buffers are restored.
 
 ### Resession.nvim
 
@@ -111,3 +128,5 @@ stylua --check lua tests
 ```
 
 Set `TELESCOPE_PATH` to the absolute path of a compatible Telescope checkout to include the picker integration test.
+
+For changes to session handling, run just `:PlenaryBustedFile tests/session_spec.lua`. It includes a round trip for `hidden 100%.txt` with fresh buffer and tab handles.

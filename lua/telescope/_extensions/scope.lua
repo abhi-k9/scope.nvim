@@ -23,6 +23,7 @@ local function scope_buffers(opts)
     opts = opts or {}
     scope_core.revalidate()
     local current_tab = vim.api.nvim_get_current_tabpage()
+    -- Shared buffers get one picker row. Prefer the current tab, then the first owner in display order.
     local owner = {}
     for _, tab in ipairs(vim.api.nvim_list_tabpages()) do
         for _, buf in ipairs(scope_core.cache[tab] or {}) do

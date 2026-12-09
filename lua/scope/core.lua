@@ -3,7 +3,8 @@ local config = require("scope.config")
 
 local M = {}
 
----Inactive tabs use this snapshot. In the active tab, buflisted is the source of truth.
+---Snapshots keyed by live tabpage handle. More than one tab can contain the same buffer.
+---For the active tab, 'buflisted' is authoritative until the next snapshot.
 ---@type table<integer, integer[]>
 M.cache = {}
 M.last_tab = 0
@@ -13,6 +14,7 @@ function M.on_buf_enter()
     if vim.bo[buf].buflisted then
         return
     end
+    -- Opening a scoped buffer by number makes it part of this tab as well.
     for _, buffers in pairs(M.cache) do
         if vim.tbl_contains(buffers, buf) then
             vim.bo[buf].buflisted = true
@@ -24,6 +26,8 @@ end
 function M.on_tab_new_entered()
     local buf = vim.api.nvim_get_current_buf()
     vim.bo[buf].buflisted = true
+    -- :tab sb shares the buffer between tabs. Moving a split with CTRL-W T can also leave
+    -- another window showing it in the source tab (see tests/new_tab_spec.lua).
     if not M.cache[vim.api.nvim_get_current_tabpage()] or not M.cache[M.last_tab] then
         return
     end
@@ -123,6 +127,7 @@ function M.on_tab_closed()
     end
 end
 
+---Refresh the active tab's snapshot without running tab hooks or changing visibility.
 function M.revalidate()
     local tab = vim.api.nvim_get_current_tabpage()
     local buf_nums = utils.get_valid_buffers()
@@ -181,7 +186,7 @@ function M.print_summary()
     vim.api.nvim_echo({ { table.concat(lines, "\n") } }, true, {})
 end
 
----Close a listed buffer in this tab. Other tabs keep their copy of a shared buffer.
+---Close a listed buffer in this tab. Other tabs keep access to the same shared buffer.
 ---@param opts? {buf?: integer, force?: boolean, ask?: boolean}
 function M.close_buffer(opts)
     opts = opts or {}

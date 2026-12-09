@@ -2,6 +2,7 @@ local utils = require("scope.utils")
 local M = {}
 
 ---Restore named buffers after the session manager has recreated the tab layout.
+---Decode and validate the saved lists before resolving names or changing 'buflisted'.
 ---@param state string JSON produced by serialize_state().
 function M.deserialize_state(state)
     local scope_state = vim.json.decode(state)
@@ -28,13 +29,14 @@ function M.deserialize_state(state)
         vim.bo[buf].buflisted = false
     end
     core.cache = cache
+    -- A missing or out-of-range saved position falls back to the active tab.
     core.last_tab = tabs[scope_state.last_tab] or vim.api.nvim_get_current_tabpage()
     core.on_tab_enter()
 end
 
 ---Serialize the scopes in display order. Tab handles only identify tabs in this Neovim process.
 ---@param last_tab? integer Tab handle to record (defaults to the most recently left tab).
----@return string
+---@return string state JSON with cache[i] holding filenames for tab i and last_tab holding a 1-based position.
 function M.serialize_state(last_tab)
     local core = require("scope.core")
     local tabs = vim.api.nvim_list_tabpages()
