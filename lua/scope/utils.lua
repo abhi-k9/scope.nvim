@@ -6,8 +6,9 @@ end
 
 function U.get_valid_buffers()
     local ids = {}
+    local buflisted = vim.fn.buflisted
     for _, buf in ipairs(vim.api.nvim_list_bufs()) do
-        if vim.bo[buf].buflisted then
+        if buflisted(buf) == 1 then
             ids[#ids + 1] = buf
         end
     end
