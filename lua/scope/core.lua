@@ -3,6 +3,8 @@ local config = require("scope.config")
 
 local M = {}
 
+---Inactive tabs use this snapshot. In the active tab, buflisted is the source of truth.
+---@type table<integer, integer[]>
 M.cache = {}
 M.last_tab = 0
 
@@ -75,8 +77,13 @@ function M.on_tab_closed()
     end
     local current_buf = vim.api.nvim_get_current_buf()
     local current_tab = vim.api.nvim_get_current_tabpage()
+    -- Older Neovim versions keep the closed handle valid until TabClosed returns.
+    local open_tabs = {}
+    for _, tab in ipairs(vim.api.nvim_list_tabpages()) do
+        open_tabs[tab] = true
+    end
     for tab, buffers in pairs(M.cache) do
-        if not vim.api.nvim_tabpage_is_valid(tab) then
+        if not open_tabs[tab] then
             -- Wait for :bdelete to finish before recovering buffers from an inactive tab it closed.
             if vim.bo[current_buf].buflisted and vim.tbl_contains(buffers, current_buf) then
                 vim.schedule(function()
@@ -174,120 +181,102 @@ function M.print_summary()
     vim.api.nvim_echo({ { table.concat(lines, "\n") } }, true, {})
 end
 
--- Smart closing of a scoped buffer, this makes sure you only delete a buffer if is not currently open in any other tab.
--- If it is, then we just unlist the buffer.
--- Also if it is the only buffer in the current tab, we close the tab
--- If is not only the only buffer but also the last tab, we ask for permision to close it all
----@param opts table, if buf is not passed we are considering the current buffer
----@param opts.buf integer, if buf is not passed we are considering the current buffer
----@param opts.force boolean, default to true to force close
----@param opts.ask boolean, default to true to ask before closing the last tab ---@diagnostic disable-line
----@return nil
-M.close_buffer = function(opts)
+---Close a listed buffer in this tab. Other tabs keep their copy of a shared buffer.
+---@param opts? {buf?: integer, force?: boolean, ask?: boolean}
+function M.close_buffer(opts)
     opts = opts or {}
-    local current_tab = vim.api.nvim_get_current_tabpage()
-    local current_buf = opts.buf or vim.api.nvim_get_current_buf()
-
-    -- Ensure the cache is up-to-date
+    local tab = vim.api.nvim_get_current_tabpage()
+    local current = vim.api.nvim_get_current_buf()
+    local buf = opts.buf or current
+    if buf == 0 then
+        buf = current
+    end
     M.revalidate()
+    local buffers = M.cache[tab]
+    if not vim.tbl_contains(buffers, buf) then
+        return
+    end
 
-    local buffers_in_current_tab = M.cache[current_tab]
-
-    -- Check if the buffer exists in other tabs (could be a utils function)
-    local buffer_exists_in_other_tabs = false
-    for tab, buffers in pairs(M.cache) do
-        if tab ~= current_tab then
-            for _, buffer in ipairs(buffers) do
-                if buffer == current_buf then
-                    buffer_exists_in_other_tabs = true
-                    break
-                end
-            end
-        end
-        if buffer_exists_in_other_tabs then
+    local shared = false
+    for other, cached in pairs(M.cache) do
+        if other ~= tab and vim.tbl_contains(cached, buf) then
+            shared = true
             break
         end
     end
 
-    -- If the buffer exists in other tabs, hide it in the current tab
-    if buffer_exists_in_other_tabs then
-        if #buffers_in_current_tab > 1 then
-            vim.bo[current_buf].buflisted = false
-            vim.cmd([[bprev]])
-        else
-            vim.cmd("tabclose")
+    if #buffers == 1 and #vim.api.nvim_list_tabpages() == 1 then
+        if not opts.ask or vim.fn.confirm("Quit Neovim?", "&Yes\n&No", 2) == 1 then
+            vim.cmd(opts.force and "qa!" or "qa")
         end
-    else -- buffer does not exist in other tabs
-        local tab_count = #vim.api.nvim_list_tabpages()
-        if #buffers_in_current_tab == 1 then
-            if tab_count > 1 then
-                vim.api.nvim_buf_delete(current_buf, { force = opts.force })
-                if tab_count > 1 then
-                    vim.cmd("tabclose")
-                end
-            else
-                -- Ask for confirmation before quitting if it's the only tab
-                local choice = 1
-                if opts.ask then
-                    choice = vim.fn.confirm("You're about to close the last tab. Do you want to quit?", "&Yes\n&No")
-                end
-                if choice == 1 then
-                    vim.cmd("qa!")
-                end
-            end
-        else
-            vim.cmd([[bprev]])
-            vim.api.nvim_buf_delete(current_buf, { force = opts.force })
-        end
+        return
     end
 
-    -- Update the cache
+    -- Let Neovim reject a non-forced deletion before changing the active window.
+    if #buffers > 1 and buf == current and (shared or opts.force or not vim.bo[buf].modified) then
+        vim.cmd("hide bprevious")
+    end
+    if shared then
+        if #buffers > 1 then
+            vim.bo[buf].buflisted = false
+        end
+    else
+        vim.api.nvim_buf_delete(buf, { force = opts.force })
+    end
+    -- Deleting a buffer can itself close the window and tab that displayed it.
+    if #buffers == 1 and vim.api.nvim_get_current_tabpage() == tab then
+        vim.cmd("tabclose")
+    end
     M.revalidate()
 end
 
 function M.move_current_buf(opts)
-    -- ensure current buflisted
-    local buflisted = vim.bo.buflisted
-    if not buflisted then
+    if not vim.bo.buflisted then
         return
     end
 
-    local target = tonumber(opts.args)
-    if target == nil then
-        -- invalid target tab, get input from user
-        local input = vim.fn.input("Move buf to: ")
-        if input == "" then -- user cancel
+    local arg = opts.args
+    if not tonumber(arg) then
+        arg = vim.fn.input("Move buf to: ")
+        if arg == "" then
             return
         end
-
-        target = tonumber(input)
     end
 
-    -- bufferline always display  tab number, not the handle. When scope use tab handle to store buffer info. So need to convert
-    local target_handle = vim.api.nvim_list_tabpages()[target]
-
-    if target_handle == nil then
+    -- The command accepts the displayed tab number. The cache uses stable tab handles.
+    local target = vim.api.nvim_list_tabpages()[tonumber(arg)]
+    if not target then
         vim.notify("Invalid target tab", vim.log.levels.ERROR)
         return
     end
-
-    M.move_buf(vim.api.nvim_get_current_buf(), target_handle)
+    M.move_buf(vim.api.nvim_get_current_buf(), target)
 end
 
+---@param bufnr integer Listed buffer in the active tab.
+---@param target integer Destination tabpage handle.
 function M.move_buf(bufnr, target)
-    -- copy current buf to target tab
-    local target_bufs = M.cache[target] or {}
-    target_bufs[#target_bufs + 1] = bufnr
-
-    -- remove current buf from current tab if it is not the last one in the tab
-    local buf_nums = utils.get_valid_buffers()
-    if #buf_nums > 1 then
-        vim.bo[bufnr].buflisted = false
-
-        -- current buf are not in the current tab anymore, so we switch to the previous tab
-        if bufnr == vim.api.nvim_get_current_buf() then
-            vim.cmd("bprevious")
-        end
+    local source = vim.api.nvim_get_current_tabpage()
+    if target == 0 or target == source or not vim.api.nvim_tabpage_is_valid(target) then
+        return
     end
+    local listed = utils.get_valid_buffers()
+    if not vim.tbl_contains(listed, bufnr) then
+        return
+    end
+
+    -- Keep the last buffer visible in the source tab to preserve its layout.
+    if #listed > 1 then
+        if bufnr == vim.api.nvim_get_current_buf() then
+            vim.cmd("hide bprevious")
+        end
+        vim.bo[bufnr].buflisted = false
+    end
+    local buffers = M.cache[target] or {}
+    if not vim.tbl_contains(buffers, bufnr) then
+        buffers[#buffers + 1] = bufnr
+    end
+    M.cache[target] = buffers
+    M.revalidate()
 end
+
 return M
