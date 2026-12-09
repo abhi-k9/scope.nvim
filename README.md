@@ -1,199 +1,113 @@
 # Scope.nvim
 
-## :bookmark: About
+Scope gives each Neovim tab page its own list of buffers. Open a few files in one tab, run `:tabnew`, and open another file. Use `:ls`, `:bnext`, and `:bprevious` to browse the active tab's files. Switch back with `:tabprevious` to recover the first list.
 
-**Revolutionize Your Neovim Tab Workflow: Introducing Enhanced Tab Scoping!**
+Scope tracks Neovim's `buflisted` option as you switch tabs. Splits in a tab share its list. Opening the same buffer in two tabs shares the edits between them.
 
-Elevate your Neovim tab game with our cutting-edge plugin. Bye-bye cluttered
-tabs, hello streamlined efficiency!
+<img width="928" height="496" alt="Switching between two tabs and cycling through each tab's buffers" src="https://github.com/user-attachments/assets/35e952db-1f00-4be0-98cd-fc50cfbcf5e2" />
 
-This plugin revolutionizes tab management by introducing scoped buffers.
-Seamlessly navigate through buffers within each tab using commands like
-`:bnext` and `:bprev`. No more buffer chaos!
+This is the maintained fork of [tiagovla/scope.nvim](https://github.com/tiagovla/scope.nvim).
 
-Experience the power of scoped buffers, boost productivity, and reclaim your
-editing flow.
+## Installation
 
-<img width="928" height="496" alt="scope-annotated" src="https://github.com/user-attachments/assets/35e952db-1f00-4be0-98cd-fc50cfbcf5e2" />
-
-## 📦 Installation
-
-**Upgrade your Neovim tabs now with your favorite package manager!**
-
-[Lazy](https://github.com/folke/lazy.nvim)
+With lazy.nvim, load Scope at startup so it sees the first tab change.
 
 ```lua
-{ "tiagovla/scope.nvim", config = true }
+{ "abhi-k9/scope.nvim", lazy = false, opts = {} }
 ```
 
-## ⚙️ Configuration
+With another package manager, install `abhi-k9/scope.nvim` and call `require("scope").setup()` in your configuration. The commands below require Neovim 0.7 or newer. Neovim 0.6 has basic tab scoping through autocommands.
+
+## Commands
+
+| Command | Effect |
+| --- | --- |
+| `:ScopeList` | Show the scoped buffers for each tab, with tab numbers, buffer numbers, and filenames. |
+| `:ScopeMoveBuf [tab_nr]` | Move the current listed buffer to another tab by its displayed number. Omit the number to get a prompt. When only one listed buffer remains in the source tab, both tabs keep it. |
+| `:ScopeSaveState` | Store a snapshot of the tab scopes in `g:ScopeState` before saving a session. |
+| `:ScopeLoadState` | Apply `g:ScopeState` after restoring a session's tabs. |
+
+To close a buffer within its scope, use the Lua helper. For example, this mapping asks before quitting the final tab.
 
 ```lua
--- init.lua
-require("scope").setup({})
+vim.keymap.set("n", "<leader>bd", function()
+    require("scope.core").close_buffer({ ask = true })
+end, { desc = "Close scoped buffer" })
 ```
 
-### Hooks
+The helper accepts `buf` (default current buffer), `ask` (default false), and `force` (default false). It removes a shared buffer from this tab and deletes a buffer owned only by this tab. Closing the last listed buffer closes the tab. On the final tab, Neovim's usual unsaved-change checks apply unless you pass `force = true`.
 
-You can customize the behavior of Scope.nvim using the provided hooks in your configuration. Here's an example of how to set up the `pre_tab_enter` hook:
+## Hooks
+
+Use `hooks` in your setup options to run Lua functions around Scope's tab handlers. For example, a status line can refresh once Scope has restored the active buffer list.
 
 ```lua
--- init.lua
 require("scope").setup({
     hooks = {
-        pre_tab_enter = function()
-            -- Your custom logic to run before entering a tab
+        post_tab_enter = function()
+            vim.cmd("redrawstatus")
         end,
     },
 })
 ```
 
-The pre_tab_enter hook allows you to define custom actions to run before entering a tab. This function is just one of several hooks you can use to further customize your experience with Scope.nvim.
+The available pairs are `pre_tab_enter` / `post_tab_enter`, `pre_tab_leave` / `post_tab_leave`, and `pre_tab_close` / `post_tab_close`. The close hooks surround cache cleanup during Neovim's `TabClosed` event.
 
-Here's an overview of the available hooks:
+## Telescope
 
-- `pre_tab_enter`: Run custom logic before entering a tab.
-- `post_tab_enter`: Run custom logic after entering a tab.
-- `pre_tab_leave`: Run custom logic before leaving a tab.
-- `post_tab_leave`: Run custom logic after leaving a tab.
-- `pre_tab_close`: Run custom logic before closing a tab.
-- `post_tab_close`: Run custom logic after closing a tab.
-
-## ⚙️ Commands
-
-| <div style="width:200px">Command</div> | Description                                                                                                                                                                                                                                                   |
-| -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `:ScopeMoveBuf <tab_nr>`               | Move current buffer to the specified tab. <br> If tab_nr is omitted/invalid, `scope.nvim` will prompt for a tab number. <br> If current buf is the only buf in current tab, it will be "copied" to target to retain the layout, otherwise, it will be "moved" |
-
-## 🚀 Extensions
-
-### 🔭 Telescope
-
-Extension to show all buffers from all tabs.
-
-#### :electric_plug: Setup
+After setting up Telescope and Scope, load the extension and run `:Telescope scope buffers`.
 
 ```lua
--- init.lua
-    require("telescope").load_extension("scope")
+require("telescope").load_extension("scope")
 ```
 
-#### 📢 Commands
+Press **Enter** to open the selected buffer in a tab that owns it. If the current tab owns it, you stay there. Press **Ctrl-W** to open the selection in the current window, adding it to this tab's scope. For a project-local picker, use `:Telescope scope buffers cwd_only=true`.
 
-```
-:Telescope scope buffers
-```
+## Sessions
 
-### :floppy_disk: Session Support (Experimental)
+### Native sessions and session managers
 
-Extension to allow the usage of the plugin with session managers.
-
-#### :electric_plug: Setup
+Scope saves named buffer membership by tab position. Neovim or the session manager restores the tab layout. Include `globals` so `:mksession` writes the serialized scope data. Appending preserves your other session options.
 
 ```lua
--- init.lua
-vim.opt.sessionoptions = { -- required
-    "buffers",
-    "tabpages",
-    "globals",
-}
-require("scope").setup({})
+vim.opt.sessionoptions:append({ "buffers", "tabpages", "globals" })
 ```
 
-#### ⚙ Session Manager Configurations
+1. Run `:ScopeSaveState`, then `:mksession! Session.vim`.
+2. In the next Neovim instance, load Scope, run `:source Session.vim`, then `:ScopeLoadState`.
 
-<details>
-<summary>📌 Nvim-Possession</summary>
-<p></p>
+To automate the last step, set `restore_state = true` in Scope's setup options. It loads the scope on `SessionLoadPost`. When using a session manager, you can instead set its save and restore hooks as shown below.
+
+| Session manager | Options in the manager's setup |
+| --- | --- |
+| auto-session | `pre_save_cmds = { "ScopeSaveState" }`, `post_restore_cmds = { "ScopeLoadState" }` |
+| nvim-possession | `save_hook = function() vim.cmd("ScopeSaveState") end`, `post_hook = function() vim.cmd("ScopeLoadState") end` |
+
+Custom session managers can call `require("scope.session").serialize_state()` to get a JSON string, then pass that string to `deserialize_state(state)` after recreating the tabs in their original order. Unnamed buffers have no persistent filename.
+
+### Resession.nvim
+
+Enable the Scope extension in Resession for full-editor sessions. Its default buffer filter skips unlisted files, including files scoped to an inactive tab. This filter includes named files and help buffers in every tab.
 
 ```lua
-{
-    "gennaro-tedesco/nvim-possession",
-    lazy = false,
-    dependencies = {
-        {
-            "tiagovla/scope.nvim",
-            lazy = false,
-            config = true,
-        },
-    },
-    config = function()
-        require("nvim-possession").setup({
-            autoload = true,
-            autoswitch = {
-                enable = true,
-            },
-            save_hook = function()
-                vim.cmd([[ScopeSaveState]]) -- Scope.nvim saving
-            end,
-            post_hook = function()
-                vim.cmd([[ScopeLoadState]]) -- Scope.nvim loading
-            end,
-        })
+require("resession").setup({
+    extensions = { scope = {} },
+    buf_filter = function(buf)
+        local kind = vim.bo[buf].buftype
+        return kind == "help"
+            or ((kind == "" or kind == "acwrite") and vim.api.nvim_buf_get_name(buf) ~= "")
     end,
-},
+})
 ```
 
-</details>
+## Development
 
-#### 📢 Commands
+Run the headless test suite from the repository root with Neovim and a checkout of plenary.nvim. Adjust the runtime path to your Plenary checkout.
 
-| Commands          | Description                                                      |
-| ----------------- | ---------------------------------------------------------------- |
-| `:ScopeLoadState` | load the plugin's state as a global variable from a session file |
-| `:ScopeSaveState` | save the plugin's state as a global variable in a session file   |
-
-Additionally, the API endpoints
-`require("scope.session").serialize_state()` and
-`require("scope.session").deserialize_state(state)` are available in case
-the user prefers to handle the state manually.
-
-### :floppy_disk: **Resession.nvim** Session Support (without `:mksession` underhood)
-
-Extension allows the usage of any supported plugin which wants to store/restore its data.
-
-#### ⚙ Session Manager Configurations
-
-<details>
-<summary>Resession.nvim</summary>
-<p></p>
-
-```lua
-{
-    "stevearc/resession.nvim",
-    lazy = false,
-    dependencies = {
-        {
-            "tiagovla/scope.nvim",
-            lazy = false,
-            config = true,
-        },
-    },
-    opts = {
-        -- override default filter
-        buf_filter = function(bufnr)
-            local buftype = vim.bo[bufnr].buftype
-            if buftype == 'help' then
-              return true
-            end
-            if buftype ~= "" and buftype ~= "acwrite" then
-              return false
-            end
-            if vim.api.nvim_buf_get_name(bufnr) == "" then
-              return false
-            end
-
-            -- this is required, since the default filter skips nobuflisted buffers
-            return true
-        end,
-        extensions = { scope = {} }, -- add scope.nvim extension
-    }
-},
+```sh
+nvim --headless -u NONE -i NONE --cmd 'set rtp+=../plenary.nvim' \
+  -c 'runtime plugin/plenary.vim' -c 'PlenaryBustedDirectory tests'
+stylua --check lua tests
 ```
 
-</details>
-
-## :fire: Contributing
-
-Pull requests from contributors are warmly welcome. To ensure the highest
-quality, please remember to carefully review the formatting using `stylua`.
+Set `TELESCOPE_PATH` to the absolute path of a compatible Telescope checkout to include the picker integration test.
