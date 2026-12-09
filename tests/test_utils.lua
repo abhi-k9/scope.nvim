@@ -22,7 +22,7 @@ function M.assert_cache(tab, expected, label)
 end
 
 function M.temp_file(name, lines)
-    local path = temp_dir .. "/" .. name
+    local path = vim.fn.fnamemodify(temp_dir .. "/" .. name, ":p")
     assert.equals(0, vim.fn.writefile(lines or { "" }, path), "could not create temp file: " .. path)
     return path
 end
