@@ -1,26 +1,15 @@
 local config = require("scope.config")
 local core = require("scope.core")
 local session = require("scope.session")
-local utils = require("scope.utils")
 
 local M = {}
 
--- Neovim 0.6 registers the same tab handlers through Ex autocommands.
--- Keep these events in sync with _setup() when changing tab tracking.
-function M._setup_legacy()
-    vim.cmd([[
-    augroup ScopeAU
-        autocmd!
-        autocmd BufEnter * lua require("scope.core").on_buf_enter()
-        autocmd TabEnter * lua require("scope.core").on_tab_enter()
-        autocmd TabLeave * lua require("scope.core").on_tab_leave()
-        autocmd TabClosed * lua require("scope.core").on_tab_closed()
-        autocmd TabNewEntered * lua require("scope.core").on_tab_new_entered()
-    augroup END
-    ]])
-end
+---Register tab tracking before opening tabs or loading a session.
+---@param overrides? scope.Config
+function M.setup(overrides)
+    assert(vim.fn.has("nvim-0.12") == 1, "scope.nvim requires Neovim 0.12 or newer")
+    config.setup(overrides)
 
-function M._setup()
     -- Recreating the named group clears old callbacks when setup() runs again.
     local group = vim.api.nvim_create_augroup("ScopeAU", {})
     vim.api.nvim_create_autocmd("BufEnter", { group = group, callback = core.on_buf_enter })
@@ -35,17 +24,6 @@ function M._setup()
         vim.api.nvim_create_autocmd("SessionLoadPost", { group = group, callback = session.load_state })
     end
     vim.api.nvim_create_user_command("ScopeMoveBuf", core.move_current_buf, { nargs = "?" })
-end
-
----Register tab tracking before opening tabs or loading a session.
----@param overrides? scope.Config
-function M.setup(overrides)
-    config.setup(overrides)
-    if utils.is_minimum_version(0, 7, 0) then
-        M._setup()
-    else
-        M._setup_legacy()
-    end
 end
 
 return M

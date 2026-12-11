@@ -6,13 +6,12 @@ local M = {}
 ---@param state string JSON produced by serialize_state().
 function M.deserialize_state(state)
     local scope_state = vim.json.decode(state)
-    local is_list = vim.islist or vim.tbl_islist
     assert(
-        type(scope_state) == "table" and type(scope_state.cache) == "table" and is_list(scope_state.cache),
+        type(scope_state) == "table" and type(scope_state.cache) == "table" and vim.islist(scope_state.cache),
         "Scope: expected a list of tabs"
     )
     for _, names in ipairs(scope_state.cache) do
-        assert(type(names) == "table" and is_list(names), "Scope: expected a list of buffer names")
+        assert(type(names) == "table" and vim.islist(names), "Scope: expected a list of buffer names")
         for _, name in ipairs(names) do
             assert(type(name) == "string", "Scope: expected a buffer name")
         end

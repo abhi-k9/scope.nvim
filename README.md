@@ -8,13 +8,15 @@ This is the maintained fork of [tiagovla/scope.nvim](https://github.com/tiagovla
 
 ## Installation
 
+Scope supports Neovim **0.12.x and 0.13.x**. The minimum version is 0.12.0.
+
 With lazy.nvim, load Scope at startup so it sees the first tab change.
 
 ```lua
 { "abhi-k9/scope.nvim", lazy = false, opts = {} }
 ```
 
-With another package manager, install `abhi-k9/scope.nvim` and call `require("scope").setup()` in your configuration. The commands below require Neovim 0.7 or newer. Neovim 0.6 has basic tab scoping through autocommands.
+With another package manager, install `abhi-k9/scope.nvim` and call `require("scope").setup()` in your configuration.
 
 ## Try it in two tabs
 

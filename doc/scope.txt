@@ -8,8 +8,7 @@ Setup ~
 Load Scope during startup, before opening tabs or sourcing a session. >lua
     require("scope").setup()
 <
-Commands require Neovim 0.7 or newer. Neovim 0.6 supports basic tab
-scoping through autocommands.
+Scope supports Neovim 0.12.x and 0.13.x. The minimum version is 0.12.0.
 
 Commands ~
                                                                  *:ScopeList*

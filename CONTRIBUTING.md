@@ -2,7 +2,7 @@
 
 ## Run the checkout
 
-Use Neovim 0.12.6 to reproduce the development examples. Scope itself runs inside Neovim. Plenary supplies the test runner, and Telescope is optional for its picker spec.
+Use Neovim 0.12.x or 0.13.x to run the checkout. Scope's minimum is 0.12.0. When changing Neovim API calls or event handling, run the affected specs on both supported release lines. Plenary supplies the test runner, and Telescope is optional for its picker spec.
 
 ```sh
 git clone https://github.com/abhi-k9/scope.nvim.git

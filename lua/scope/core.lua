@@ -85,13 +85,8 @@ function M.on_tab_closed()
     end
     local current_buf = vim.api.nvim_get_current_buf()
     local current_tab = vim.api.nvim_get_current_tabpage()
-    -- Older Neovim versions keep the closed handle valid until TabClosed returns.
-    local open_tabs = {}
-    for _, tab in ipairs(vim.api.nvim_list_tabpages()) do
-        open_tabs[tab] = true
-    end
     for tab, buffers in pairs(M.cache) do
-        if not open_tabs[tab] then
+        if not vim.api.nvim_tabpage_is_valid(tab) then
             -- :bdelete can close the other tab while its shared buffer is still listed.
             -- Keep that tab's snapshot for the scheduled check even after removing its cache entry.
             if vim.bo[current_buf].buflisted and vim.tbl_contains(buffers, current_buf) then

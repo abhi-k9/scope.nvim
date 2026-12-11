@@ -1,9 +1,5 @@
 local U = {}
 
-function U.is_minimum_version(major, minor, patch)
-    return vim.fn.has(string.format("nvim-%d.%d.%d", major, minor, patch)) == 1
-end
-
 ---Return the live listed buffer IDs, including listed buffers with no window.
 ---TabLeave scans every buffer, so use the native buflisted() predicate for this hot path.
 ---@return integer[]
