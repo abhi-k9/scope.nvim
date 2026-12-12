@@ -1,14 +1,14 @@
 local M = {}
 local temp_dir
 
--- Compare membership independently of enumeration order. Sorting copies preserves
--- the order in the actual cache for subsequent assertions.
-function M.assert_names(names, expected, label)
-    local actual = vim.deepcopy(names)
-    local wanted = vim.deepcopy(expected)
+-- Compare lists of buffer IDs or filenames without reordering the live cache.
+function M.assert_members(members, expected, label)
+    assert.is_not_nil(members, "missing list for " .. label)
+    local actual = vim.list_slice(members)
+    local wanted = vim.list_slice(expected)
     table.sort(actual)
     table.sort(wanted)
-    assert.same(wanted, actual, "cached files do not match in " .. label)
+    assert.same(wanted, actual, "buffer membership does not match in " .. label)
 end
 
 function M.assert_cache(tab, expected, label)
@@ -20,7 +20,7 @@ function M.assert_cache(tab, expected, label)
         assert.is_true(vim.api.nvim_buf_is_valid(buf), "invalid cached buffer in " .. label)
         names[#names + 1] = vim.api.nvim_buf_get_name(buf)
     end
-    M.assert_names(names, expected, label)
+    M.assert_members(names, expected, label)
 end
 
 function M.temp_file(name, lines)

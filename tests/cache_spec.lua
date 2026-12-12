@@ -36,15 +36,6 @@ describe("tab buffer cache", function()
     it("keeps each tab's buffers separate", function()
         local core = require("scope.core")
 
-        local function assert_cached(tab, expected)
-            assert.is_not_nil(core.cache[tab], "missing tab cache")
-            local actual = vim.deepcopy(core.cache[tab])
-            local wanted = vim.deepcopy(expected)
-            table.sort(actual)
-            table.sort(wanted)
-            assert.same(wanted, actual, "cache contents do not match")
-        end
-
         local files = {
             test_utils.temp_file("tab1-a.lua"),
             test_utils.temp_file("tab1-b.lua"),
@@ -65,7 +56,7 @@ describe("tab buffer cache", function()
         local tab2_buf_b = vim.api.nvim_get_current_buf()
         vim.api.nvim_set_current_tabpage(tab1)
 
-        assert_cached(tab1, { tab1_buf_a, tab1_buf_b })
-        assert_cached(tab2, { tab2_buf_a, tab2_buf_b })
+        test_utils.assert_members(core.cache[tab1], { tab1_buf_a, tab1_buf_b }, "tab 1")
+        test_utils.assert_members(core.cache[tab2], { tab2_buf_a, tab2_buf_b }, "tab 2")
     end)
 end)

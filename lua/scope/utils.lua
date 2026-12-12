@@ -49,7 +49,8 @@ function U.get_buffer_ids(buf_names)
     return ids
 end
 
----Compatibility entry point for callers that only need the buffers to exist.
+---Preserve the original no-return contract for integrations that only create buffers.
+---@deprecated Use get_buffer_ids instead.
 ---@param buf_names string[]
 function U.open_bufs_if_closed(buf_names)
     U.get_buffer_ids(buf_names)

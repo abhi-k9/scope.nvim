@@ -6,16 +6,14 @@ local M = {}
 ---@param state string JSON produced by serialize_state().
 function M.deserialize_state(state)
     local scope_state = vim.json.decode(state)
-    assert(
-        type(scope_state) == "table" and type(scope_state.cache) == "table" and vim.islist(scope_state.cache),
-        "Scope: expected a list of tabs"
-    )
+    assert(type(scope_state) == "table" and vim.islist(scope_state.cache), "Scope: expected a list of tabs")
     for _, names in ipairs(scope_state.cache) do
-        assert(type(names) == "table" and vim.islist(names), "Scope: expected a list of buffer names")
+        assert(vim.islist(names), "Scope: expected a list of buffer names")
         for _, name in ipairs(names) do
             assert(type(name) == "string", "Scope: expected a buffer name")
         end
     end
+
     local core = require("scope.core")
     local tabs = vim.api.nvim_list_tabpages()
     local cache = {}
@@ -56,8 +54,9 @@ end
 
 ---Read the global restored by :source. A session with no ScopeState value needs no work here.
 function M.load_state()
-    if vim.g.ScopeState ~= nil then
-        M.deserialize_state(vim.g.ScopeState)
+    local state = vim.g.ScopeState
+    if state ~= nil then
+        M.deserialize_state(state)
     end
 end
 

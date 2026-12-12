@@ -9,7 +9,6 @@ local make_entry = require("telescope.make_entry")
 local pickers = require("telescope.pickers")
 local actions = require("telescope.actions")
 local action_state = require("telescope.actions.state")
-local transform_mod = require("telescope.actions.mt").transform_mod
 local scope_core = require("scope.core")
 
 local function comparable_path(path)
@@ -89,13 +88,13 @@ local function scope_buffers(opts)
             sorter = conf.generic_sorter(opts),
             default_selection_index = default_selection_idx,
             attach_mappings = function(prompt_bufnr, map)
-                local function open_selection(prompt_buf, switch_tab)
+                local function open_selection(switch_tab)
                     local selection = action_state.get_selected_entry()
                     if not selection or not vim.api.nvim_buf_is_valid(selection.bufnr) then
                         return
                     end
                     -- Dismiss the prompt first so CTRL-W opens the buffer in the invoking window.
-                    actions.close(prompt_buf)
+                    actions.close(prompt_bufnr)
                     local tab = owner[selection.bufnr]
                     if switch_tab and tab and vim.api.nvim_tabpage_is_valid(tab) then
                         vim.api.nvim_set_current_tabpage(tab)
@@ -103,15 +102,11 @@ local function scope_buffers(opts)
                     vim.api.nvim_set_current_buf(selection.bufnr)
                 end
 
-                local actions_mod = transform_mod({
-                    select_window = function(prompt_buf)
-                        open_selection(prompt_buf, false)
-                    end,
-                })
-                map("i", "<C-w>", actions_mod.select_window)
-                map("n", "<C-w>", actions_mod.select_window)
+                map({ "i", "n" }, "<C-w>", function()
+                    open_selection(false)
+                end, { desc = "select_window" })
                 actions.select_default:replace(function()
-                    open_selection(prompt_bufnr, true)
+                    open_selection(true)
                 end)
                 return true
             end,

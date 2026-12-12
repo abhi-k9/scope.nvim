@@ -22,8 +22,8 @@ describe("session state", function()
         -- Scope encodes membership in memory. The subsequent :mksession must carry it across the reset.
         vim.cmd.ScopeSaveState()
         local saved = vim.json.decode(vim.g.ScopeState)
-        test_utils.assert_names(saved.cache[1], { files[1], files[2] }, "saved tab 1")
-        test_utils.assert_names(saved.cache[2], { files[3], files[4] }, "saved tab 2")
+        test_utils.assert_members(saved.cache[1], { files[1], files[2] }, "saved tab 1")
+        test_utils.assert_members(saved.cache[2], { files[3], files[4] }, "saved tab 2")
         assert.equals(1, saved.last_tab, "save should record current tab")
         vim.opt.sessionoptions = { "buffers", "tabpages", "globals" }
         vim.cmd.mksession({ args = { session_file }, bang = true })
@@ -61,7 +61,7 @@ describe("session state", function()
         local manual = vim.json.decode(session.serialize_state())
         vim.cmd.ScopeSaveState()
         hooks.pre_tab_leave = previous_hook
-        test_utils.assert_names(manual.cache[1], { file }, "manual snapshot")
+        test_utils.assert_members(manual.cache[1], { file }, "manual snapshot")
         assert.equals(0, events)
     end)
 
