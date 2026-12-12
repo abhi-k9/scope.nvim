@@ -172,7 +172,10 @@ describe("session state", function()
             vim.cmd.source(plain)
             assert.is_nil(vim.g.ScopeState)
             assert.equals(1, calls)
-            assert.equals(plain_file, vim.api.nvim_buf_get_name(0))
+            assert.equals(
+                test_utils.comparable_path(plain_file),
+                test_utils.comparable_path(vim.api.nvim_buf_get_name(0))
+            )
             assert.is_true(vim.bo.buflisted)
             vim.cmd.source(scoped)
             assert.equals(2, calls)

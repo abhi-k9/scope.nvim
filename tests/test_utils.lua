@@ -12,6 +12,15 @@ function M.assert_members(members, expected, label)
     assert.same(wanted, actual, "buffer membership does not match in " .. label)
 end
 
+-- Native Windows session scripts can mix forward slashes from :mksession
+-- with backslashes from the expanded home directory. Keep all other bytes.
+function M.comparable_path(path)
+    if vim.fn.has("win32") == 1 then
+        return (path:gsub("\\", "/"))
+    end
+    return path
+end
+
 function M.assert_cache(tab, expected, label)
     local core = require("scope.core")
     assert.is_not_nil(core.cache[tab], "missing cache for " .. label)
@@ -19,9 +28,9 @@ function M.assert_cache(tab, expected, label)
     local names = {}
     for _, buf in ipairs(buffers) do
         assert.is_true(vim.api.nvim_buf_is_valid(buf), "invalid cached buffer in " .. label)
-        names[#names + 1] = vim.api.nvim_buf_get_name(buf)
+        names[#names + 1] = M.comparable_path(vim.api.nvim_buf_get_name(buf))
     end
-    M.assert_members(names, expected, label)
+    M.assert_members(names, vim.tbl_map(M.comparable_path, expected), label)
 end
 
 function M.temp_file(name, lines)
