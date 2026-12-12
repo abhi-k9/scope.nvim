@@ -51,7 +51,6 @@ describe("session state", function()
     it("snapshots the live tab without firing tab hooks", function()
         local hooks = require("scope.config").hooks
         local events = 0
-        local previous_hook = hooks.pre_tab_leave
         hooks.pre_tab_leave = function()
             events = events + 1
         end
@@ -60,7 +59,6 @@ describe("session state", function()
         local session = require("scope.session")
         local manual = vim.json.decode(session.serialize_state())
         vim.cmd.ScopeSaveState()
-        hooks.pre_tab_leave = previous_hook
         test_utils.assert_members(manual.cache[1], { file }, "manual snapshot")
         assert.equals(0, events)
     end)
@@ -135,6 +133,105 @@ describe("session state", function()
         assert.has_error(function()
             session.deserialize_state('{"cache":[[42]]}')
         end)
+        local valid = test_utils.temp_file("would-create.lua")
+        local malformed = { cache = { { valid }, { "bad\0name" } } }
+        assert.has_error(function()
+            session.deserialize_state(vim.json.encode(malformed))
+        end)
+        assert.equals(-1, vim.fn.bufnr(valid), "all names must be checked before bufadd")
         assert.equals(1, vim.fn.buflisted(buf))
     end)
+
+    it("restores once per native session and skips files without Scope metadata", function()
+        local plain = test_utils.temp_file("plain.vim")
+        local scoped = test_utils.temp_file("scoped.vim")
+        local plain_file = test_utils.temp_file("plain.lua")
+        vim.opt.sessionoptions = { "buffers", "tabpages", "globals" }
+        vim.cmd.edit(plain_file)
+        vim.cmd.mksession({ args = { plain }, bang = true })
+        test_utils.reset_nvim_session()
+        vim.cmd.edit(test_utils.temp_file("first.lua"))
+        vim.cmd.tabnew(test_utils.temp_file("second.lua"))
+        vim.cmd.ScopeSaveState()
+        vim.cmd.mksession({ args = { scoped }, bang = true })
+        test_utils.reset_nvim_session()
+
+        -- A native session runs :doautoall for each loaded buffer. Count only
+        -- Scope's restore calls, independently of normal TabEnter events.
+        local session = require("scope.session")
+        local original = session.deserialize_state
+        local calls = 0
+        session.deserialize_state = function(state)
+            calls = calls + 1
+            return original(state)
+        end
+        require("scope").setup({ restore_state = true })
+        local ok, err = pcall(function()
+            vim.cmd.source(scoped)
+            assert.equals(1, calls)
+            vim.cmd.source(plain)
+            assert.is_nil(vim.g.ScopeState)
+            assert.equals(1, calls)
+            assert.equals(plain_file, vim.api.nvim_buf_get_name(0))
+            assert.is_true(vim.bo.buflisted)
+            vim.cmd.source(scoped)
+            assert.equals(2, calls)
+        end)
+        session.deserialize_state = original
+        assert.is_true(ok, tostring(err))
+    end)
+
+    it("keeps retained files listed without replaying BufDelete and BufAdd", function()
+        local session = require("scope.session")
+        vim.cmd.edit(test_utils.temp_file("hidden.lua"))
+        vim.cmd.edit(test_utils.temp_file("active.lua"))
+        local events = {}
+        vim.api.nvim_create_autocmd({ "BufDelete", "BufAdd" }, {
+            group = test_utils.group,
+            callback = function(event)
+                table.insert(events, event.event)
+            end,
+        })
+        assert.is_true(session.deserialize_state(session.serialize_state()))
+        assert.same({}, events)
+    end)
+
+    it("abandons a snapshot if BufNew changes tab order during name resolution", function()
+        local core = require("scope.core")
+        vim.cmd.edit(test_utils.temp_file("one.lua"))
+        vim.cmd.tabnew(test_utils.temp_file("two.lua"))
+        local before = core.cache
+        vim.api.nvim_create_autocmd("BufNew", {
+            group = test_utils.group,
+            once = true,
+            callback = function()
+                vim.cmd("tabmove 0")
+            end,
+        })
+        local state = vim.json.encode({ cache = { { test_utils.temp_file("new.lua") }, {} } })
+        assert.is_false(require("scope.session").deserialize_state(state))
+        assert.is_true(core.cache == before)
+        assert.is_true(vim.bo.buflisted)
+    end)
+
+    for _, event in ipairs({ "BufNew", "BufDelete", "BufAdd" }) do
+        it("preserves a newer restore started by " .. event, function()
+            local session = require("scope.session")
+            vim.cmd.edit(test_utils.temp_file("initial.lua"))
+            local inner = test_utils.temp_file("inner.lua")
+            local outer = vim.json.encode({
+                cache = { { test_utils.temp_file("outer.lua"), test_utils.temp_file("extra.lua") } },
+            })
+            vim.api.nvim_create_autocmd(event, {
+                group = test_utils.group,
+                once = true,
+                callback = function()
+                    session.deserialize_state(vim.json.encode({ cache = { { inner } } }))
+                end,
+            })
+            assert.is_false(session.deserialize_state(outer))
+            test_utils.assert_cache(vim.api.nvim_get_current_tabpage(), { inner }, "newer restore")
+            assert.same({ vim.fn.bufnr(inner) }, require("scope.utils").get_valid_buffers())
+        end)
+    end
 end)

@@ -1,5 +1,6 @@
 local M = {}
 local temp_dir
+local sessionoptions
 
 -- Compare lists of buffer IDs or filenames without reordering the live cache.
 function M.assert_members(members, expected, label)
@@ -48,11 +49,17 @@ end
 function M.setup()
     temp_dir = vim.fn.tempname()
     assert.equals(1, vim.fn.mkdir(temp_dir, "p"), "could not create temp directory")
+    sessionoptions = vim.o.sessionoptions
+    M.group = vim.api.nvim_create_augroup("ScopeTest", {})
+    require("scope").setup({ restore_state = false, hooks = {} })
     M.reset_nvim_session()
-    require("scope").setup()
 end
 
 function M.teardown()
+    -- Drop test callbacks before cleanup itself fires tab and buffer events.
+    vim.api.nvim_del_augroup_by_id(M.group)
+    require("scope").setup({ restore_state = false, hooks = {} })
+    vim.o.sessionoptions = sessionoptions
     M.reset_nvim_session()
     vim.fn.delete(temp_dir, "rf")
 end

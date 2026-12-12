@@ -29,6 +29,7 @@ describe("new tab buffers", function()
         vim.cmd("tab sb " .. copied_buf)
 
         assert.equals(copied_buf, vim.api.nvim_get_current_buf())
+        assert.equals(0, vim.fn.buflisted(original_buf), "only the selected file belongs to the new tab")
 
         vim.cmd.tabprevious()
 
@@ -36,6 +37,26 @@ describe("new tab buffers", function()
         assert.equals(1, vim.fn.buflisted(original_buf))
         assert.equals(1, vim.fn.buflisted(copied_buf), "a copied buffer should remain scoped to the original tab")
     end)
+
+    for _, command in ipairs({ "tab split", "tab help" }) do
+        it("drops the temporary source view after :" .. command, function()
+            vim.cmd.edit(test_utils.temp_file("source.lua"))
+            local source = vim.api.nvim_get_current_buf()
+            if command == "tab split" then
+                vim.cmd("tab split " .. vim.fn.fnameescape(test_utils.temp_file("destination.lua")))
+                assert.is_true(vim.bo.buflisted)
+            else
+                vim.cmd("tab help options")
+                assert.equals("help", vim.bo.buftype)
+                assert.is_false(vim.bo.buflisted)
+            end
+            assert.equals(0, vim.fn.buflisted(source))
+            vim.cmd.tabprevious()
+            assert.equals(1, vim.fn.buflisted(source))
+            vim.cmd.tabnext()
+            assert.equals(0, vim.fn.buflisted(source))
+        end)
+    end
 
     it("keeps the moved buffer listed after <C-W>T", function()
         vim.cmd.edit(test_utils.temp_file("moved.lua"))

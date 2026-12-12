@@ -27,12 +27,21 @@ function U.get_buffer_names(buf_nums)
     return buf_names
 end
 
+---Check the whole group before bufadd() can create a partial set of buffers.
+function U.validate_buffer_names(names)
+    assert(vim.islist(names), "Scope: expected a list of buffer names")
+    for _, name in ipairs(names) do
+        assert(type(name) == "string" and not name:find("%z"), "Scope: expected a buffer name without NUL bytes")
+    end
+end
+
 ---Resolve one tab's saved names in order, skipping unnamed entries and duplicate IDs.
 ---Pass literal filenames, including spaces and percent signs, directly to bufadd().
 ---It may fire BufNew while creating an unloaded buffer.
 ---@param buf_names string[]
 ---@return integer[] buffers
 function U.get_buffer_ids(buf_names)
+    U.validate_buffer_names(buf_names)
     local ids = {}
     local seen = {}
     for _, name in ipairs(buf_names) do

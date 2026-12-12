@@ -1,36 +1,69 @@
 local utils = require("scope.utils")
 local M = {}
 
----Restore named buffers after the session manager has recreated the tab layout.
----Decode and validate the saved lists before resolving names or changing 'buflisted'.
----@param state string JSON produced by serialize_state().
-function M.deserialize_state(state)
+-- Validate every group before creating even the first buffer. This includes
+-- groups whose tabs the session manager did not recreate.
+local function decode_state(state)
     local scope_state = vim.json.decode(state)
     assert(type(scope_state) == "table" and vim.islist(scope_state.cache), "Scope: expected a list of tabs")
     for _, names in ipairs(scope_state.cache) do
-        assert(vim.islist(names), "Scope: expected a list of buffer names")
-        for _, name in ipairs(names) do
-            assert(type(name) == "string", "Scope: expected a buffer name")
-        end
+        utils.validate_buffer_names(names)
     end
+    return scope_state
+end
 
-    local core = require("scope.core")
-    local tabs = vim.api.nvim_list_tabpages()
+local function resolve_groups(tabs, groups)
     local cache = {}
     for i, tab in ipairs(tabs) do
-        if scope_state.cache[i] then
-            cache[tab] = utils.get_buffer_ids(scope_state.cache[i])
+        if groups[i] then
+            cache[tab] = utils.get_buffer_ids(groups[i])
         end
     end
-    -- Resolve every group before replacing the live list. on_tab_enter() then
-    -- relists the restored current tab and runs its normal enter hooks.
+    return cache
+end
+
+---Restore named buffers after the session manager has recreated the tab layout.
+---@param state string JSON produced by serialize_state().
+---@return boolean applied False if a newer restore or tab change superseded this one.
+function M.deserialize_state(state)
+    local saved = decode_state(state)
+    local core = require("scope.core")
+    local tabs = vim.api.nvim_list_tabpages()
+    local active = vim.api.nvim_get_current_tabpage()
+    local previous = core.cache
+    local cache = resolve_groups(tabs, saved.cache)
+
+    -- bufadd() can run BufNew handlers. A nested restore publishes its own
+    -- cache, and a tab move changes the meaning of the saved positions.
+    local function still_current(expected)
+        return core.cache == expected and vim.api.nvim_get_current_tabpage() == active
+    end
+    if not still_current(previous) or not vim.deep_equal(tabs, vim.api.nvim_list_tabpages()) then
+        return false
+    end
+
+    -- Keep retained buffers listed. Flipping their flags would fire a spurious
+    -- BufDelete/BufAdd pair for every open file on an otherwise identical load.
+    local retained = {}
+    for _, buf in ipairs(cache[active] or {}) do
+        retained[buf] = true
+    end
     for _, buf in ipairs(utils.get_valid_buffers()) do
-        vim.bo[buf].buflisted = false
+        if not retained[buf] and vim.api.nvim_buf_is_valid(buf) then
+            vim.bo[buf].buflisted = false
+            -- BufDelete can synchronously load a different session.
+            if not still_current(previous) then
+                return false
+            end
+        end
+    end
+    if not vim.deep_equal(tabs, vim.api.nvim_list_tabpages()) then
+        return false
     end
     core.cache = cache
-    -- A missing or out-of-range saved position falls back to the active tab.
-    core.last_tab = tabs[scope_state.last_tab] or vim.api.nvim_get_current_tabpage()
+    core.last_tab = tabs[saved.last_tab] or active
     core.on_tab_enter()
+    return still_current(cache)
 end
 
 ---Serialize the scopes in display order. Tab handles only identify tabs in this Neovim process.

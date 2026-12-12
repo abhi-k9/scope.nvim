@@ -20,10 +20,31 @@ function M.setup(overrides)
     vim.api.nvim_create_user_command("ScopeSaveState", session.save_state, {})
     vim.api.nvim_create_user_command("ScopeLoadState", session.load_state, {})
     vim.api.nvim_create_user_command("ScopeList", core.print_summary, {})
-    if config.restore_state then
-        vim.api.nvim_create_autocmd("SessionLoadPost", { group = group, callback = session.load_state })
-    end
     vim.api.nvim_create_user_command("ScopeMoveBuf", core.move_current_buf, { nargs = "?" })
+
+    -- :mksession runs SessionLoadPre before assigning saved globals, even for
+    -- sessions with no Scope metadata. Clear the previous value for manual loads too.
+    local restored = false
+    vim.api.nvim_create_autocmd("SessionLoadPre", {
+        group = group,
+        callback = function()
+            vim.g.ScopeState = nil
+            restored = false
+        end,
+    })
+    if config.restore_state then
+        vim.api.nvim_create_autocmd("SessionLoadPost", {
+            group = group,
+            callback = function()
+                -- Native sessions use :doautoall, firing once per loaded buffer.
+                -- Mark this load before running hooks that can trigger another event.
+                if not restored then
+                    restored = true
+                    session.load_state()
+                end
+            end,
+        })
+    end
 end
 
 return M
