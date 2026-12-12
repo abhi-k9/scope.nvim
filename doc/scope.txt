@@ -23,6 +23,8 @@ Commands ~
                         to choose it at a prompt. You stay in the source
                         tab. If this was its only listed buffer, both tabs
                         keep it so the source window can keep showing it.
+                        With other buffers available, each source split
+                        showing this buffer switches to a previous buffer.
 
                                                             *:ScopeSaveState*
 :ScopeSaveState         Put the current tab scopes in g:ScopeState. Run
@@ -34,6 +36,11 @@ Commands ~
                         To run this automatically on |SessionLoadPost|, set
                         restore_state = true in setup() (default false).
                         Choose one restore hook per session load.
+
+Scope clears g:ScopeState on |SessionLoadPre| before Neovim reads the new
+session's globals. A file without a snapshot leaves Neovim's list in place.
+Automatic restore applies the snapshot once per native load, even though
+|:doautoall| fires |SessionLoadPost| for each loaded buffer.
 
 Closing a scoped buffer ~                                *scope-close-buffer*
 Use this helper when the same buffer may belong to several tabs. >lua
@@ -47,6 +54,15 @@ Use this helper when the same buffer may belong to several tabs. >lua
 A shared buffer stays available to the other tabs. An unshared buffer is
 deleted. Closing the last listed buffer of a tab also closes that tab.
 The helper ignores a buffer outside the active tab's list.
+
+When another listed buffer is available, every split showing the closed
+buffer switches away from it. Moving or detaching a shared buffer with
+'bufhidden' set to "wipe" stops with a warning if hiding its final view
+would destroy it. Closing an unshared buffer can wipe it normally.
+
+Use `:tab sb` to share the current buffer and `:tab sb 3` to share buffer 3.
+Moving a window with |CTRL-W_T| keeps the file in the original tab if
+another window there still shows it.
 
 Telescope ~                                                 *scope-telescope*
 Load the extension after setting up Telescope. >lua
@@ -67,13 +83,23 @@ Scope alongside the editor layout. >lua
     local state = session.serialize_state()
 <
 After recreating the tabs in their saved order, apply the stored string. >lua
-    require("scope.session").deserialize_state(state)
+    local ok, applied = pcall(session.deserialize_state, state)
+    if not ok then
+        vim.notify(tostring(applied), vim.log.levels.ERROR)
+    end
 <
 Scope matches tabs by display position. A named buffer can belong to several
 tabs. A hidden file with a name such as "notes 100%.txt" can be recreated
 unloaded and will be listed when you enter its tab. Unnamed buffers have no
 filename to restore. The host recreates windows and decides how to handle
 files missing from the saved groups. Save edits separately.
+
+deserialize_state() returns true on success. It returns false if a newer
+restore or tab change takes over. Let the newer operation finish. Invalid
+JSON, malformed groups and filenames containing NUL raise an error before
+Scope creates buffers. A later editor error or interrupted restore can leave
+newly created buffers in Neovim. Retained files stay listed throughout a
+restore, avoiding unnecessary |BufDelete| and |BufAdd| events.
 
 Resolving a single tab's files ~                           *scope-buffer-ids*
 If your integration manages visibility itself, resolve one tab's saved
@@ -86,11 +112,24 @@ returns each buffer number once, in first-seen order. The caller decides
 which entries to restore and when to publish the new tab map. Adding a
 buffer can trigger |BufNew| autocommands during this call.
 
+Lua interfaces ~                                             *scope-lua-api*
+Use require("scope").setup(), the helper in |scope-close-buffer|, the
+session functions in |scope-session-api| and the filename resolver in
+|scope-buffer-ids| for integrations. Treat core.cache, core.last_tab, the
+event handlers and picker implementation as internal. The deprecated
+open_bufs_if_closed() wrapper accepts the same names as get_buffer_ids()
+and returns no values.
+
 Tab hooks ~                                                     *scope-hooks*
 Pass functions in the hooks table of setup(). Each takes no arguments.
     pre_tab_leave / post_tab_leave    Around saving and unlisting buffers.
     pre_tab_enter / post_tab_enter    Around relisting the tab's buffers.
     pre_tab_close / post_tab_close    Around cache cleanup on |TabClosed|.
-Restoring session state also runs the enter hooks to apply the active list.
+On leave, the pre-hook sees the live list and the post-hook sees it
+unlisted. On enter, the pre-hook runs before relisting and the post-hook
+runs after. A restore also runs the enter hooks, even if the list already
+matches. A newer restore can interrupt the pair. Saving runs no tab hooks.
+The close hooks finish before any deferred recovery after |:bdelete|.
+Supplying hooks to setup() replaces the previous hook table.
 
 vim:tw=78:ts=8:noet:ft=help:norl:

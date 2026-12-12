@@ -23,6 +23,20 @@ Start in [init.lua](lua/scope/init.lua), where `setup()` connects Neovim events 
 
 Tab handles remain stable across `:tabmove`. The number a user sees in `:tabs` can change. Commands resolve display numbers to handles, while session files store groups in display order so they can be restored into a new process. A buffer can belong to multiple groups.
 
+### Event ordering to watch
+
+- `:tab sb N`, `:tab split file`, and `:tab help` can fire `TabNewEntered` while the new window still displays the source file. The first `BufEnter` in that window can replace this temporary view. A plain `:tab sb` keeps the file. In scripts, use `vim.schedule()` for a subsequent edit in that window if you want to keep both files. An immediate replacement in the same event-loop turn looks like a single `:tab split file` command.
+- Moving or closing a buffer changes every source split showing it. A window switch can wipe a buffer before the next line of Lua. Recheck the handle before touching its options.
+- `:bdelete` can close a tab before unlisting the shared file. The deferred recovery in `core.lua` uses the closed tab's snapshot only while the surviving tab still shows the empty replacement.
+
+### Follow a session load
+
+Native sessions run `:doautoall SessionLoadPre`, assign globals, rebuild windows, then run `:doautoall SessionLoadPost`. Each event can fire for several buffers. Scope clears stale metadata before globals load and applies one snapshot per native load.
+
+In `session.lua`, validate every group before resolving filenames. `bufadd()` can trigger `BufNew`, and changing `buflisted` can trigger `BufDelete` or `BufAdd`. Those callbacks can move tabs or restore another session synchronously. Check cache identity and tab ownership before continuing. Keep the test that restores a literal filename into fresh handles when changing this code.
+
+The supported integration functions are listed in `:help scope-lua-api`. The cache, event handlers, and picker helpers are internal implementation details.
+
 ## Find the code and its tests
 
 | If you are changing… | Start here | Exercise it with |
@@ -31,7 +45,7 @@ Tab handles remain stable across `:tabmove`. The number a user sees in `:tabs` c
 | Tab membership, moving a window, or `:ScopeMoveBuf` | [core.lua](lua/scope/core.lua) | `tests/cache_spec.lua`, `tests/new_tab_spec.lua`, `tests/move_buffer_spec.lua` |
 | Closing a buffer or recovering from `:bdelete` | [core.lua](lua/scope/core.lua) | `tests/close_buffer_spec.lua`, `tests/shared_buffer_spec.lua` |
 | Session JSON, literal filenames, or Resession's payload | [session.lua](lua/scope/session.lua), [utils.lua](lua/scope/utils.lua), [Resession extension](lua/resession/extensions/scope.lua) | `tests/session_spec.lua` covers Scope's save and restore API |
-| Cross-tab picking, filtering, or selection | [Telescope extension](lua/telescope/_extensions/scope.lua) | `tests/telescope_spec.lua` |
+| Cross-tab picking, filtering, or selection | [Picker data](lua/scope/picker.lua), [Telescope extension](lua/telescope/_extensions/scope.lua) | `tests/telescope_spec.lua` |
 
 ## Run tests
 
@@ -48,6 +62,8 @@ nvim --headless -u NONE -i NONE --cmd "set rtp+=../plenary.nvim" -c "runtime plu
 stylua --check lua tests
 ```
 
-Use `test_utils.setup` and `test_utils.teardown` around each new case. They provide temporary files and reset tabs, buffers, and Scope's cache. Trigger changes with real editor commands so Neovim supplies the event order. For membership bugs, assert the cached owners and the live `buflisted` flags after switching back. For session changes, recreate tabs and buffers before restoring so old handles cannot make a broken round trip pass. [Test helpers](tests/test_utils.lua)
+Use `test_utils.setup` and `test_utils.teardown` around each new case. They provide temporary files and reset tabs, buffers, Scope's cache, hooks, restore option, and `sessionoptions`. Register test autocommands with `group = test_utils.group` for automatic cleanup. Trigger changes with real editor commands so Neovim supplies the event order. For membership bugs, assert the cached owners and the live `buflisted` flags after switching back. [Test helpers](tests/test_utils.lua)
+
+CI runs every spec with Telescope on Linux, macOS, and Windows using Neovim 0.12.6 and 0.13.0. An additional Linux job checks 0.12.0. The workflow pins Plenary and Telescope revisions so you can reproduce the same environment locally. [Test workflow](.github/workflows/test.yml)
 
 The README contains the user walkthrough. Neovim's command, option, and session API reference lives in [doc/scope.txt](doc/scope.txt).
