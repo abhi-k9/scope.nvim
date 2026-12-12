@@ -49,6 +49,9 @@ end
 function M.setup()
     temp_dir = vim.fn.tempname()
     assert.equals(1, vim.fn.mkdir(temp_dir, "p"), "could not create temp directory")
+    -- Neovim resolves the macOS /var symlink in buffer names. Resolve just
+    -- the fixture directory so filename assertions still compare exact bytes.
+    temp_dir = assert(vim.uv.fs_realpath(temp_dir))
     sessionoptions = vim.o.sessionoptions
     M.group = vim.api.nvim_create_augroup("ScopeTest", {})
     require("scope").setup({ restore_state = false, hooks = {} })

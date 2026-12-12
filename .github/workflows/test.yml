@@ -39,9 +39,18 @@ jobs:
           path: telescope.nvim
           persist-credentials: false
       - uses: rhysd/action-setup-vim@febef33995d6649302e9d88dda81e071b68f16a7 # v1.6.1
+        if: runner.os != 'Windows'
         with:
           neovim: true
           version: ${{ matrix.version }}
+      - name: Install Neovim with the native Windows zip extractor
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $archive = Join-Path $env:RUNNER_TEMP 'nvim-win64.zip'
+          Invoke-WebRequest 'https://github.com/neovim/neovim/releases/download/${{ matrix.version }}/nvim-win64.zip' -OutFile $archive
+          Expand-Archive -Path $archive -DestinationPath $env:RUNNER_TEMP
+          Add-Content -Path $env:GITHUB_PATH -Value (Join-Path $env:RUNNER_TEMP 'nvim-win64/bin')
       - name: Run each spec in a fresh Neovim process
         working-directory: scope.nvim
         shell: bash
