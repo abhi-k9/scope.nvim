@@ -7,6 +7,10 @@ local session = require("scope.session")
 local picker = require("scope.picker")
 scope.setup({ restore_state = true })
 
+-- Whole 100-cycle blocks finish on the same tab and layout. Preallocate
+-- all timing slots before the first memory reading, even for longer runs.
+local cycles = tonumber(vim.env.SCOPE_STRESS_CYCLES or "100")
+assert(cycles and cycles > 0 and cycles % 100 == 0, "SCOPE_STRESS_CYCLES must be a positive multiple of 100")
 local tabs, files, layout = {}, {}, {}
 local root = vim.env.SCOPE_STRESS_ROOT or vim.fn.tempname()
 for i = 1, 10 do
@@ -45,7 +49,7 @@ local function measure(key, fn, ...)
     local row = stats[key]
     if not row then
         row = { samples = {}, count = 0, BufAdd = 0, BufDelete = 0 }
-        for i = 1, 100 do
+        for i = 1, cycles do
             row.samples[i] = 0
         end
         stats[key] = row
@@ -136,9 +140,9 @@ for _, row in pairs(stats) do
     row.count, row.BufAdd, row.BufDelete = 0, 0, 0
 end
 local registered, total = sample(0)
-for i = 1, 100 do
+for i = 1, cycles do
     cycle(i)
-    if i % 25 == 0 then
+    if i % (cycles / 4) == 0 then
         local now, all = sample(i)
         assert(registered == now and total == all)
     end
@@ -156,7 +160,7 @@ for _, key in ipairs({
 }) do
     local r = stats[key]
     local samples = r.samples
-    assert(r.count == 100)
+    assert(r.count == cycles)
     if vim.env.SCOPE_STRESS_SAMPLES then
         io.write("samples ", key, " ", table.concat(samples, " "), "\n")
     end
@@ -165,19 +169,19 @@ for _, key in ipairs({
         ("%-10s n=%d median=%.5f p95=%.5f min=%.5f max=%.5f ms BufAdd=%d BufDelete=%d\n"):format(
             key,
             r.count,
-            (samples[50] + samples[51]) / 2,
-            samples[95],
+            (samples[cycles / 2] + samples[cycles / 2 + 1]) / 2,
+            samples[cycles * 95 / 100],
             samples[1],
-            samples[100],
+            samples[cycles],
             r.BufAdd,
             r.BufDelete
         )
     )
 end
 assert(stats.retained.BufAdd + stats.retained.BufDelete == 0)
-assert(stats.changed.BufAdd == 5000 and stats.changed.BufDelete == 5000)
+assert(stats.changed.BufAdd == 50 * cycles and stats.changed.BufDelete == 50 * cycles)
 assert(stats.reconcile.BufAdd + stats.reconcile.BufDelete == 0)
-assert(stats.switch.BufAdd == 10000 and stats.switch.BufDelete == 10000)
+assert(stats.switch.BufAdd == 100 * cycles and stats.switch.BufDelete == 100 * cycles)
 
 -- Wiping an unlisted buffer need not fire BufDelete. Check the raw inactive
 -- snapshot as public queries intentionally hide invalid handles.
@@ -189,3 +193,7 @@ for _ = 1, 100 do
     api.nvim_buf_delete(b, { force = true })
 end
 io.write("dead IDs retained after 100 inactive wipes = ", #core.cache[tab] - initial, "\n")
+-- Keep historical comparisons possible even when the old code leaks IDs.
+if arg[1] == "--verify" then
+    assert(#core.cache[tab] == initial, "wiped buffer IDs remained in the inactive tab")
+end

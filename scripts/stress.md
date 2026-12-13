@@ -8,6 +8,8 @@ nvim --headless -u NONE -n -i NONE -l scripts/stress.lua
 
 The script creates 1,000 named buffers across ten tabs without writing the files. It warms up for ten cycles and measures the next 100. Each cycle moves half the hidden files to the preceding tab by restoring an alternating JSON layout, repeats the same restore, switches tabs, checks all owners and listed flags, captures a session and reconciles it. It then creates, moves and closes a temporary tab and waits for scheduled work. The close timer covers only the close command. A separate final probe wipes 100 unlisted buffers owned by an inactive tab.
 
+CI passes `--verify` after the script name to fail if the wipe probe leaves stale IDs. Timing and RSS are diagnostics. For a longer run, set `SCOPE_STRESS_CYCLES` to a positive multiple of 100, such as 1000. The script records memory at the start and at each quarter of the run.
+
 To compare revisions, use the same script, Neovim executable, empty working directory and disposable XDG paths. Set `SCOPE_STRESS_RTP` to an absolute directory containing the revision's `lua/` tree and `SCOPE_STRESS_ROOT` to a fixed unused absolute path for synthetic names. Reuse the same paths for each run. Set `SCOPE_STRESS_SAMPLES=1` to print the timings in execution order before sorting.
 
 ## Linux measurements
