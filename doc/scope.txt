@@ -17,6 +17,21 @@ Commands ~
                         snapshot for that tab when the command started.
                         The active tab's files come from its live list.
 
+                                                                *:ScopeList!*
+:ScopeList!             Open a floating overview with one row per owner.
+                        * marks the current tab, + a modified buffer,
+                        = a shared buffer and h a hidden buffer in this tab.
+                        Use |:ScopeList| to see complete, unshortened paths.
+
+    j / k, arrows       Select a row.
+    <CR>                Visit a buffer or confirm the destination tab.
+    m / c               Move or copy to another tab. Copy shares edits.
+    ? / r               Toggle help or refresh the list.
+    <Esc> / q           Go back or quit the overview.
+
+Moving switches to the source tab. The last listed buffer stays shared.
+A stale selection cannot act on a different layout. Refresh after tab changes.
+
                                                               *:ScopeMoveBuf*
 :ScopeMoveBuf [tab_nr]  Move the current listed buffer to an existing tab.
                         Use the tab number shown by |:tabs|. Omit the number
@@ -57,8 +72,10 @@ The helper ignores a buffer outside the active tab's list.
 
 When another listed buffer is available, every split showing the closed
 buffer switches away from it. Moving or detaching a shared buffer with
-'bufhidden' set to "wipe" stops with a warning if hiding its final view
-would destroy it. Closing an unshared buffer can wipe it normally.
+'bufhidden' set to "wipe", "delete" or "unload" stops with a warning if
+hiding its final view would destroy it or unload edits. Closing an unshared
+buffer can wipe it normally. Native |:bdelete| removes all memberships.
+Closing a tab rescues otherwise unowned modified files and unnamed drafts.
 
 Use `:tab sb` to share the current buffer and `:tab sb 3` to share buffer 3.
 Moving a window with |CTRL-W_T| keeps the file in the original tab if
@@ -101,6 +118,36 @@ Scope creates buffers. A later editor error or interrupted restore can leave
 newly created buffers in Neovim. Retained files stay listed throughout a
 restore, avoiding unnecessary |BufDelete| and |BufAdd| events.
 
+Session policies ~                                      *scope-session-policy*
+Both functions accept optional policies. Keep predicates free of side effects.
+The save filter receives a buffer ID. The restore filter receives a filename
+after validation and before any lookup for that name. For example, to save
+ordinary named buffers and ignore terminal entries from older maps, use >lua
+    local state = session.serialize_state(nil, {
+        filter = function(buf)
+            return vim.bo[buf].buftype == ""
+                and vim.api.nvim_buf_get_name(buf) ~= ""
+        end,
+    })
+    local applied = session.deserialize_state(state, {
+        filter = function(name)
+            return not vim.startswith(name, "term://")
+        end,
+    })
+<
+Both options tables accept reset_last_tab=true to write or restore zero
+instead of tracking the previously active tab. The session JSON remains
+{cache = list of filename lists, last_tab = position}. Omit the options to
+use the existing save and restore behavior.
+
+deserialize_state() also accepts guard, a function returning true while the
+manager still owns this restore. Return false to stop after a callback.
+Check the result before running follow-up hooks. Cancellation does not undo
+earlier editor events. Live modified files and unnamed drafts without an
+owner remain reachable. Session data never includes their unsaved text.
+A moved or deleted file keeps its saved path until you rename the buffer.
+Scope never guesses the new path or recreates a missing file on disk.
+
 Resolving a single tab's files ~                           *scope-buffer-ids*
 If your integration manages visibility itself, resolve one tab's saved
 filenames before updating its scope. >lua
@@ -113,7 +160,34 @@ which entries to restore and when to publish the new tab map. Adding a
 buffer can trigger |BufNew| autocommands during this call.
 
 Lua interfaces ~                                             *scope-lua-api*
-Use require("scope").setup(), the helper in |scope-close-buffer|, the
+Run require("scope").setup() once at startup. The following methods use
+tabpage handles from |nvim_list_tabpages()|. Do not pass display numbers.
+
+scope.buffers([tab])    Return a copy of the valid buffer IDs. Omit tab or
+                        use 0 for the active tab. A closed tab returns {}.
+scope.snapshot()        Return copies for all tabs keyed by handle. Neither
+                        query triggers hooks or changes visibility.
+scope.add(buf[, tab])   Include an existing buffer once. Defaults to the
+                        active tab. Other tabs retain their memberships.
+scope.move(buf, tab)    Transfer a listed buffer from the active tab using
+                        the same last-buffer rule as |:ScopeMoveBuf|.
+                        Pass a valid nonzero buffer ID to both functions.
+                        Both return true on success or false for an invalid
+                        target, a refused operation or an interrupted change.
+scope.reconcile(include[, guard])
+                        After recreating windows, repair missing ownership
+                        for buffers accepted by include(buf). Each tab
+                        showing a buffer regains it once. Hidden, unowned
+                        buffers join the active tab. Existing owners remain.
+                        Returns true on completion or false on interruption.
+                        Use pure predicates and the same guard as above. >lua
+    local scope = require("scope")
+    scope.reconcile(function(buf)
+        return vim.bo[buf].buftype == ""
+            and (vim.bo[buf].modified or vim.api.nvim_buf_get_name(buf) ~= "")
+    end)
+<
+Also supported are the helper in |scope-close-buffer|, the
 session functions in |scope-session-api| and the filename resolver in
 |scope-buffer-ids| for integrations. Treat core.cache, core.last_tab, the
 event handlers and picker implementation as internal. The deprecated

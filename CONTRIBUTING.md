@@ -35,6 +35,8 @@ Native sessions run `:doautoall SessionLoadPre`, assign globals, rebuild windows
 
 In `session.lua`, validate every group before resolving filenames. `bufadd()` can trigger `BufNew`, and changing `buflisted` can trigger `BufDelete` or `BufAdd`. Those callbacks can move tabs or restore another session synchronously. Check cache identity and tab ownership before continuing. Keep the test that restores a literal filename into fresh handles when changing this code.
 
+The host supplies pure filters. Keep terminal URI, project and filetype policies outside Scope. A restore indexes exact live names once, falls back to literal `bufadd()` on misses and checks ownership after callbacks. If a tab reorder interrupts a transfer, rescue unowned edits without rolling back a newer restore.
+
 The supported integration functions are listed in `:help scope-lua-api`. The cache, event handlers, and picker helpers are internal implementation details.
 
 ## Find the code and its tests
@@ -45,6 +47,8 @@ The supported integration functions are listed in `:help scope-lua-api`. The cac
 | Tab membership, moving a window, or `:ScopeMoveBuf` | [core.lua](lua/scope/core.lua) | `tests/cache_spec.lua`, `tests/new_tab_spec.lua`, `tests/move_buffer_spec.lua` |
 | Closing a buffer or recovering from `:bdelete` | [core.lua](lua/scope/core.lua) | `tests/close_buffer_spec.lua`, `tests/shared_buffer_spec.lua` |
 | Session JSON, literal filenames, or Resession's payload | [session.lua](lua/scope/session.lua), [utils.lua](lua/scope/utils.lua), [Resession extension](lua/resession/extensions/scope.lua) | `tests/session_spec.lua` covers Scope's save and restore API |
+| Public membership and reconciliation | [Membership](lua/scope/membership.lua), [API exports](lua/scope/init.lua) | `tests/membership_spec.lua`, `tests/restore_policy_spec.lua` |
+| Interactive and text reports | [Overview](lua/scope/overview.lua), [Picker data](lua/scope/picker.lua) | `tests/overview_spec.lua` |
 | Cross-tab picking, filtering, or selection | [Picker data](lua/scope/picker.lua), [Telescope extension](lua/telescope/_extensions/scope.lua) | `tests/telescope_spec.lua` |
 
 ## Run tests
@@ -59,7 +63,7 @@ To run the whole suite, let Plenary start a clean Neovim process for each spec f
 
 ```sh
 nvim --headless -u NONE -i NONE --cmd "set rtp+=../plenary.nvim" -c "runtime plugin/plenary.vim" -c "PlenaryBustedDirectory tests { minimal_init = 'NONE' }"
-stylua --check lua tests
+stylua --check lua tests scripts
 ```
 
 Use `test_utils.setup` and `test_utils.teardown` around each new case. They provide temporary files and reset tabs, buffers, Scope's cache, hooks, restore option, and `sessionoptions`. Register test autocommands with `group = test_utils.group` for automatic cleanup. Trigger changes with real editor commands so Neovim supplies the event order. For membership bugs, assert the cached owners and the live `buflisted` flags after switching back. [Test helpers](tests/test_utils.lua)
@@ -67,3 +71,36 @@ Use `test_utils.setup` and `test_utils.teardown` around each new case. They prov
 CI runs every spec with Telescope on Linux, macOS, and Windows using Neovim 0.12.6 and 0.13.0. An additional Linux job checks 0.12.0. The workflow pins Plenary and Telescope revisions so you can reproduce the same environment locally. [Test workflow](.github/workflows/test.yml)
 
 The README contains the user walkthrough. Neovim's command, option, and session API reference lives in [doc/scope.txt](doc/scope.txt).
+
+
+## Benchmark the same workload across revisions
+
+From the checkout under test, point the command at the same copy of
+[scripts/benchmark.lua](scripts/benchmark.lua) for both revisions. Run with
+the same Neovim binary and disposable XDG paths.
+
+```sh
+for count in 100 500 1000; do
+    nvim --headless -u NONE -i NONE -l scripts/benchmark.lua "$count"
+done
+```
+
+Columns are buffer count, one tab switch, building the preferred-owner map
+for all buffers, JSON capture and restoring the same JSON, in milliseconds.
+Each run warms up twice, takes the median of 11 samples and checks actual
+membership before and after. Ten tabs have equal numbers of named buffers.
+This measures warm restores with matching IDs and paths. It excludes disk
+reads, editor startup, user plugins and window reconstruction.
+
+Linux, Neovim 0.13.0, median of three alternating runs. Each cell shows
+`0342fc3` → `d7ea8c0`. Timing varies with hardware and editor hooks.
+
+| Buffers | Switch | Owner map | Capture | Warm restore |
+| ---: | ---: | ---: | ---: | ---: |
+| 100 | 0.1253 → 0.1388 | 0.0140 → 0.0150 | 0.0334 → 0.0326 | 0.6840 → 0.1190 |
+| 500 | 0.6205 → 0.6559 | 0.0683 → 0.0664 | 0.1507 → 0.1510 | 6.4963 → 0.3524 |
+| 1,000 | 1.1713 → 1.3137 | 0.1306 → 0.1338 | 0.3073 → 0.3110 | 21.7375 → 0.6675 |
+
+The exact-name index avoids a native buffer search for every existing path.
+Switching costs slightly more with explicit deletion tracking and callback
+checks. Keep those checks when experimenting with the list update loop.

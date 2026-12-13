@@ -37,11 +37,38 @@ The first `:ScopeList` shows `app.lua` and `notes.md` in tab 1 and `test.lua` in
 
 Use `:tab sb 3` to share buffer 3 by number, or `:tab split other.lua` to start a tab with a different file. Use **Ctrl-W T** to move a split to a new tab. If another split still shows the file, both tabs keep it.
 
+## Find a file across tabs
+
+Run `:ScopeList!` to open a keyboard overview. Each row starts with a tab number, status flags and a buffer ID. The right side shows the path, keeping the filename visible on a narrow screen. Use `:ScopeList` for full paths in a text report.
+
+```text
+*1 + h [3] ~/src/server/index.lua
+ 2  =  [4] ~/src/client/index.lua
+ 3  =h [4] ~/src/client/index.lua
+```
+
+`*` marks the current tab, `+` unsaved changes, `=` a shared buffer and `h` a file hidden in that tab. Buffer 4 above is visible in tab 2 and hidden in tab 3. Editing it in either tab changes the same document.
+
+| Key | Action |
+| --- | --- |
+| `j` / `k`, arrows | Select a row. |
+| Enter | Visit its tab and focus an existing split if possible. |
+| `m` / `c` | Move or copy membership. Pick the destination tab and press Enter. Copying shares edits and leaves the file on disk alone. |
+| `?` / `r` | Toggle help or refresh the list. |
+| Esc / `q` | Back out of a choice or close the overview. |
+
+Moving the last listed buffer shares it so the source stays usable. Moving from another tab takes you to that source tab. To bind the overview without a picker plugin, add the following after setup.
+
+```lua
+vim.keymap.set("n", "<leader>bo", "<cmd>ScopeList!<cr>", { desc = "Tab and buffer overview" })
+```
+
 ## Commands
 
 | Command | Effect |
 | --- | --- |
 | `:ScopeList` | Show the scoped buffers for each tab, with tab numbers, buffer numbers, and filenames. |
+| `:ScopeList!` | Visit, move or share buffers in the native overview. |
 | `:ScopeMoveBuf [tab_nr]` | Move the current listed buffer to another tab by its displayed number. Omit the number to get a prompt. When only one listed buffer remains in the source tab, both tabs keep it. |
 | `:ScopeSaveState` | Store a snapshot of the tab scopes in `g:ScopeState` before saving a session. |
 | `:ScopeLoadState` | Apply `g:ScopeState` after restoring a session's tabs. |
@@ -56,7 +83,25 @@ end, { desc = "Close scoped buffer" })
 
 The helper accepts `buf` (default current buffer), `ask` (default false), and `force` (default false). It removes a shared buffer from this tab and deletes a buffer owned only by this tab. Closing the last listed buffer closes the tab. On the final tab, Neovim's usual unsaved-change checks apply unless you pass `force = true`.
 
-When another listed buffer is available, moving or closing a file replaces it in every split that shows it in the source tab. Other tabs keep their views and edits. If a move or shared close would wipe the last view of a `bufhidden=wipe` buffer, Scope warns and keeps it open. For command and option details, see `:help scope.nvim`.
+When another listed buffer is available, moving or closing a file replaces it in every split that shows it in the source tab. Other tabs keep their views and edits. If hiding the last view would unload, delete or wipe a buffer during a move or shared close, Scope warns and keeps it open. For command and option details, see `:help scope.nvim`.
+
+An explicit `:bdelete` removes the buffer from all groups. Closing a tab keeps otherwise unowned, modified file buffers and unnamed drafts reachable in the surviving tab. Save your edits before quitting. A session stores filenames only.
+
+## Lua integrations
+
+Use stable tab handles with the public functions. Query results are copies. Use `add` to share an existing buffer and `move` to transfer it from the active tab.
+
+```lua
+local scope = require("scope")
+local tabs = vim.api.nvim_list_tabpages()
+vim.print(scope.snapshot())
+local here = scope.buffers()
+if tabs[2] and here[1] then
+    scope.add(here[1], tabs[2])
+end
+```
+
+See `:help scope-lua-api` for return values and `:help scope-session-api` for filtering, cancellation and `scope.reconcile()`. The active tab uses Neovim's live list, including hidden listed files.
 
 ## Hooks
 
