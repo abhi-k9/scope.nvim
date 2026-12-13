@@ -25,6 +25,7 @@ Tab handles remain stable across `:tabmove`. The number a user sees in `:tabs` c
 
 ### Event ordering to watch
 
+- A hidden file read by `bufload()` can fire `BufEnter` in a temporary window. Check `win_gettype()` before adopting that file or counting it as a visible owner.
 - `:tab sb N`, `:tab split file`, and `:tab help` can fire `TabNewEntered` while the new window still displays the source file. The first `BufEnter` in that window can replace this temporary view. A plain `:tab sb` keeps the file. In scripts, use `vim.schedule()` for a subsequent edit in that window if you want to keep both files. An immediate replacement in the same event-loop turn looks like a single `:tab split file` command.
 - Moving or closing a buffer changes every source split showing it. A window switch can wipe a buffer before the next line of Lua. Recheck the handle before touching its options.
 - `:bdelete` can close a tab before unlisting the shared file. The deferred recovery in `core.lua` uses the closed tab's snapshot only while the surviving tab still shows the empty replacement.

@@ -70,6 +70,11 @@ local function is_cached(buf, exclude_tab)
 end
 
 function M.on_buf_enter()
+    -- bufload() reads a hidden file in Neovim's temporary autocmd window.
+    -- Treating that BufEnter as a user visit leaks it into the caller's tab.
+    if vim.fn.win_gettype() == "autocmd" then
+        return
+    end
     local buf = vim.api.nvim_get_current_buf()
     local view = inherited_view
     inherited_view = nil

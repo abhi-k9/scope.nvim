@@ -40,9 +40,11 @@ function M.repair(groups, candidates, include)
     local visible, owned = {}, {}
     for _, tab in ipairs(api.nvim_list_tabpages()) do
         for _, win in ipairs(api.nvim_tabpage_list_wins(tab)) do
-            local buf = api.nvim_win_get_buf(win)
-            visible[buf] = visible[buf] or {}
-            visible[buf][tab] = true
+            if vim.fn.win_gettype(win) ~= "autocmd" then
+                local buf = api.nvim_win_get_buf(win)
+                visible[buf] = visible[buf] or {}
+                visible[buf][tab] = true
+            end
         end
         for _, buf in ipairs(groups[tab] or {}) do
             owned[buf] = true
