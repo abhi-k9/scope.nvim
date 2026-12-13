@@ -21,13 +21,10 @@ local function open_selection(prompt, owners)
     local buf = selection.bufnr
     local tab = owners and owners[buf]
     actions.close(prompt)
-    if tab and vim.api.nvim_tabpage_is_valid(tab) then
-        vim.api.nvim_set_current_tabpage(tab)
+    if owners and not tab then
+        return
     end
-    -- Closing the prompt and entering a tab can both run plugin callbacks.
-    if vim.api.nvim_buf_is_valid(buf) then
-        vim.api.nvim_set_current_buf(buf)
-    end
+    picker.visit(buf, tab)
 end
 
 local function scope_buffers(opts)

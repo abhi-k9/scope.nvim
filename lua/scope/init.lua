@@ -30,7 +30,7 @@ function M.setup(overrides)
     vim.api.nvim_create_autocmd("TabNewEntered", { group = group, callback = core.on_tab_new_entered })
     vim.api.nvim_create_user_command("ScopeSaveState", session.save_state, {})
     vim.api.nvim_create_user_command("ScopeLoadState", session.load_state, {})
-    vim.api.nvim_create_user_command("ScopeList", core.print_summary, {})
+    vim.api.nvim_create_user_command("ScopeList", core.print_summary, { bang = true })
     vim.api.nvim_create_user_command("ScopeMoveBuf", core.move_current_buf, { nargs = "?" })
 
     -- :mksession runs SessionLoadPre before assigning saved globals, even for

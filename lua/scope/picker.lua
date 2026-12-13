@@ -1,5 +1,7 @@
 -- Build the picker model separately from Telescope's prompt and mappings.
 local scope_core = require("scope.core")
+local membership = require("scope.membership")
+local api = vim.api
 local M = {}
 
 local function comparable_path(path)
@@ -10,18 +12,85 @@ local function comparable_path(path)
 end
 
 function M.owners()
-    scope_core.revalidate()
-    local current_tab = vim.api.nvim_get_current_tabpage()
+    local current_tab = api.nvim_get_current_tabpage()
+    local listed = membership.buffers(current_tab)
     -- Shared buffers get one picker row. Prefer the current tab, then the first owner in display order.
     local owner = {}
     for _, tab in ipairs(vim.api.nvim_list_tabpages()) do
-        for _, buf in ipairs(scope_core.cache[tab] or {}) do
+        for _, buf in ipairs(tab == current_tab and listed or scope_core.cache[tab] or {}) do
             if tab == current_tab or not owner[buf] then
                 owner[buf] = tab
             end
         end
     end
     return owner
+end
+
+-- Both pickers close their UI first. Recheck ownership after prompt
+-- teardown and again after TabEnter (both can run arbitrary callbacks).
+function M.owns(tab, buf)
+    return api.nvim_buf_is_valid(buf) and vim.tbl_contains(membership.buffers(tab), buf)
+end
+
+function M.visit(buf, tab)
+    if tab then
+        if not M.owns(tab, buf) then
+            return false
+        end
+        api.nvim_set_current_tabpage(tab)
+        if tab ~= api.nvim_get_current_tabpage() or not M.owns(tab, buf) then
+            return false
+        end
+        for _, win in ipairs(api.nvim_tabpage_list_wins(tab)) do
+            if api.nvim_win_get_buf(win) == buf then
+                api.nvim_set_current_win(win)
+                return true
+            end
+        end
+    end
+    if not api.nvim_buf_is_valid(buf) then
+        return false
+    end
+    local policy = vim.bo.bufhidden
+    if vim.bo.modified and (policy == "wipe" or policy == "delete" or policy == "unload") then
+        vim.notify("Scope: save the current buffer before leaving it", vim.log.levels.WARN)
+        return false
+    end
+    api.nvim_set_current_buf(buf)
+    return true
+end
+
+-- One row per owner for the native overview. Full paths distinguish duplicate
+-- basenames. Hidden here means no window in this particular tab shows the file.
+function M.rows()
+    local groups, counts = membership.snapshot(), {}
+    for _, group in pairs(groups) do
+        for _, buf in ipairs(group) do
+            counts[buf] = (counts[buf] or 0) + 1
+        end
+    end
+    local rows = {}
+    for number, tab in ipairs(api.nvim_list_tabpages()) do
+        local visible = {}
+        for _, win in ipairs(api.nvim_tabpage_list_wins(tab)) do
+            visible[api.nvim_win_get_buf(win)] = true
+        end
+        local buffers = groups[tab]
+        table.sort(buffers)
+        for _, buf in ipairs(buffers) do
+            local name = api.nvim_buf_get_name(buf)
+            rows[#rows + 1] = {
+                tab = tab,
+                number = number,
+                buf = buf,
+                name = name == "" and "[No Name]" or vim.fn.strtrans(name),
+                flags = (vim.bo[buf].modified and "+" or " ")
+                    .. (counts[buf] > 1 and "=" or " ")
+                    .. (visible[buf] and " " or "h"),
+            }
+        end
+    end
+    return rows, groups
 end
 
 local function directory_prefix(opts)
