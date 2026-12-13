@@ -18,6 +18,7 @@ local M = {
 ---@param overrides? scope.Config
 function M.setup(overrides)
     assert(vim.fn.has("nvim-0.12") == 1, "scope.nvim requires Neovim 0.12 or newer")
+    core.invalidate()
     config.setup(overrides)
 
     -- Recreating the named group clears old callbacks when setup() runs again.
@@ -39,6 +40,7 @@ function M.setup(overrides)
     vim.api.nvim_create_autocmd("SessionLoadPre", {
         group = group,
         callback = function()
+            core.invalidate()
             vim.g.ScopeState = nil
             restored = false
         end,

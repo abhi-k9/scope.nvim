@@ -43,13 +43,21 @@ function U.resolver(current, include)
     for _, buf in ipairs(vim.api.nvim_list_bufs()) do
         by_name[vim.api.nvim_buf_get_name(buf)] = buf
     end
+    local may_have_changed = false
     return function(names)
         local ids, seen = {}, {}
         for _, name in ipairs(names) do
             if name ~= "" and (not include or include(name)) then
                 local buf = by_name[name]
                 -- A previous BufNew callback could rename or wipe an indexed buffer.
-                if not buf or not vim.api.nvim_buf_is_valid(buf) or vim.api.nvim_buf_get_name(buf) ~= name then
+                if
+                    not buf
+                    or (
+                        may_have_changed
+                        and (not vim.api.nvim_buf_is_valid(buf) or vim.api.nvim_buf_get_name(buf) ~= name)
+                    )
+                then
+                    may_have_changed = true
                     buf = vim.fn.bufadd(name)
                     if current and not current() then
                         return nil

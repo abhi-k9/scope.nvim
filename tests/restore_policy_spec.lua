@@ -58,6 +58,25 @@ describe("restore policy", function()
         assert.is_true(vim.bo.buflisted)
     end)
 
+    it("rescues an edit when BufDelete interrupts its transfer by reordering tabs", function()
+        vim.cmd.tabnew(utils.temp_file("edited.txt"))
+        local buf = api.nvim_get_current_buf()
+        api.nvim_buf_set_lines(buf, 0, -1, false, { "in flight" })
+        vim.cmd("hide enew")
+        api.nvim_create_autocmd("BufDelete", {
+            group = utils.group,
+            buffer = buf,
+            once = true,
+            callback = function()
+                vim.cmd("tabmove 0")
+            end,
+        })
+        local state = vim.json.encode({ cache = { { api.nvim_buf_get_name(buf) }, {} } })
+        assert.is_false(session.deserialize_state(state))
+        assert.is_true(vim.bo[buf].buflisted)
+        assert.same({ "in flight" }, api.nvim_buf_get_lines(buf, 0, -1, false))
+    end)
+
     it("ignores a stale deferred deletion when another restore takes over", function()
         vim.cmd.edit(utils.temp_file("old-owner.txt"))
         local stale = api.nvim_get_current_buf()

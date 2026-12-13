@@ -54,25 +54,39 @@ function M.deserialize_state(state, opts)
     end
     preserve_edits(cache)
 
-    -- Retained buffers need no BufDelete/BufAdd pair. Each real change
-    -- can run an autocmd that loads another session or reorders the tabs.
-    local retained = {}
-    for _, buf in ipairs(cache[active]) do
-        retained[buf] = true
-    end
-    for _, buf in ipairs(utils.get_valid_buffers()) do
-        if not retained[buf] and vim.api.nvim_buf_is_valid(buf) then
-            vim.bo[buf].buflisted = false
-            if not current() then
-                return false
+    -- A layout change during BufDelete can interrupt a transfer after
+    -- unlisting an edit but before publishing its destination. Only rescue
+    -- orphans, never replay an obsolete snapshot over a newer restore.
+    local previous = core.cache
+    local function apply()
+        -- Retained buffers need no BufDelete/BufAdd pair. Each real change
+        -- can run an autocmd that loads another session or reorders the tabs.
+        local retained = {}
+        for _, buf in ipairs(cache[active]) do
+            retained[buf] = true
+        end
+        for _, buf in ipairs(utils.get_valid_buffers()) do
+            if not retained[buf] and vim.api.nvim_buf_is_valid(buf) then
+                vim.bo[buf].buflisted = false
+                if not current() then
+                    return false
+                end
             end
         end
+        core.cache = cache
+        core.last_tab = opts.reset_last_tab and 0 or tabs[saved.last_tab] or active
+        current = core.guard(opts.guard)
+        core.on_tab_enter(nil, current)
+        return current()
     end
-    core.cache = cache
-    core.last_tab = opts.reset_last_tab and 0 or tabs[saved.last_tab] or active
-    current = core.guard(opts.guard)
-    core.on_tab_enter(nil, current)
-    return current()
+    local ok, applied = pcall(apply)
+    if (not ok or not applied) and (core.cache == previous or core.cache == cache) then
+        core.recover_edits()
+    end
+    if not ok then
+        error(applied, 0)
+    end
+    return applied
 end
 
 ---Serialize the scopes in display order. Tab handles only identify tabs in this Neovim process.

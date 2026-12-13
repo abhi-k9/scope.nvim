@@ -15,6 +15,14 @@ M.last_tab = 0
 local inherited_view
 -- A scheduled deletion repair is only valid until the next tab switch or load.
 local pending_recovery
+local generation = 0
+
+-- Even a switch away and back, or an incoming session with no metadata,
+-- ends the lifetime of deferred work for the previous layout.
+function M.invalidate()
+    generation = generation + 1
+    inherited_view, pending_recovery = nil, nil
+end
 
 local function set_listed(buf, value)
     vim.api.nvim_set_option_value("buflisted", value, { buf = buf })
@@ -40,9 +48,11 @@ end
 -- replace the entire cache even if the same tab is still active.
 function M.guard(extra)
     local cache, active = M.cache, vim.api.nvim_get_current_tabpage()
+    local started = generation
     local tabs = vim.api.nvim_list_tabpages()
     return function()
-        return M.cache == cache
+        return generation == started
+            and M.cache == cache
             and vim.api.nvim_get_current_tabpage() == active
             and (not extra or extra())
             and vim.deep_equal(tabs, vim.api.nvim_list_tabpages())
@@ -162,7 +172,7 @@ end
 
 ---Capture the outgoing tab after its pre-hook, while its buffers are still listed.
 function M.on_tab_leave()
-    inherited_view, pending_recovery = nil, nil
+    M.invalidate()
     local cache, tab = M.cache, vim.api.nvim_get_current_tabpage()
     run_hook(config.hooks.pre_tab_leave)
     if cache ~= M.cache or tab ~= vim.api.nvim_get_current_tabpage() then
@@ -209,6 +219,26 @@ local function recover_after_delete(tab, shared_buf, buffers)
     end
 end
 
+-- A tab close or interrupted restore can leave an edited draft unlisted
+-- without a surviving owner. Do not import edits owned by inactive tabs.
+function M.recover_edits()
+    local tab, cache = vim.api.nvim_get_current_tabpage(), M.cache
+    for _, info in ipairs(vim.fn.getbufinfo({ bufmodified = 1 })) do
+        local buf = info.bufnr
+        if
+            vim.fn.buflisted(buf) == 0
+            and vim.api.nvim_buf_is_valid(buf)
+            and vim.bo[buf].buftype == ""
+            and not is_cached(buf, tab)
+        then
+            set_listed(buf, true)
+            if M.cache ~= cache or vim.api.nvim_get_current_tabpage() ~= tab then
+                return
+            end
+        end
+    end
+end
+
 function M.on_tab_closed()
     run_hook(config.hooks.pre_tab_close)
     local current_buf = vim.api.nvim_get_current_buf()
@@ -230,13 +260,7 @@ function M.on_tab_closed()
             M.cache[tab] = nil
         end
     end
-    -- :tabclose can leave edited files (including unnamed drafts) hidden
-    -- with no surviving owner. Do not adopt files owned by another tab.
-    for _, info in ipairs(vim.fn.getbufinfo({ bufmodified = 1 })) do
-        if info.listed == 0 and vim.bo[info.bufnr].buftype == "" and not is_cached(info.bufnr, current_tab) then
-            set_listed(info.bufnr, true)
-        end
-    end
+    M.recover_edits()
     run_hook(config.hooks.post_tab_close)
 end
 
@@ -316,6 +340,7 @@ function M.close_buffer(opts)
     end
 
     local shared = is_cached(buf, tab)
+    local valid = M.guard()
     -- Let Neovim reject a non-forced deletion before changing the active window.
     local replace = #buffers > 1 and (shared or opts.force or not vim.bo[buf].modified)
     if not leave_buffer(tab, buf, replace, shared) then
@@ -325,6 +350,9 @@ function M.close_buffer(opts)
         vim.api.nvim_buf_delete(buf, { force = opts.force })
     elseif #buffers > 1 then
         vim.bo[buf].buflisted = false
+    end
+    if not valid() then
+        return
     end
     -- Deleting a buffer can itself close the window and tab that displayed it.
     if #buffers == 1 and vim.api.nvim_get_current_tabpage() == tab then
@@ -385,6 +413,8 @@ function M.move_buf(bufnr, target)
                 and vim.api.nvim_buf_is_valid(bufnr)
             then
                 set_listed(bufnr, true)
+            else
+                M.recover_edits()
             end
             return false
         end
