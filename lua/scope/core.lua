@@ -164,15 +164,17 @@ function M.unlist_except(group, current, listed)
     for _, buf in ipairs(group) do
         retained[buf] = true
     end
+    local changed = false
     for _, buf in ipairs(listed or utils.get_valid_buffers()) do
         if not retained[buf] and vim.fn.buflisted(buf) == 1 then
             set_listed(buf, false)
+            changed = true
             if not current() then
                 return false
             end
         end
     end
-    return true
+    return true, changed
 end
 
 ---Relist surviving buffers from a snapshot and return the first one for recovery.

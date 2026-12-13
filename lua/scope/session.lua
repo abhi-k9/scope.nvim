@@ -31,7 +31,7 @@ end
 ---Restore after the session manager has recreated the tab layout.
 ---@param state string JSON produced by serialize_state().
 ---@param opts? {filter?: fun(name: string): boolean, guard?: fun(): boolean, reset_last_tab?: boolean}
----@return boolean applied False if a newer restore or tab change superseded this one.
+---@return boolean applied False if a callback invalidated the layout, restore or resolved files.
 function M.deserialize_state(state, opts)
     opts = opts or {}
     local saved = decode_state(state)
@@ -41,7 +41,7 @@ function M.deserialize_state(state, opts)
     if not current() then
         return false
     end
-    local resolve = utils.resolver(current, opts.filter)
+    local resolve, intact = utils.resolver(current, opts.filter)
     local cache = {}
     for i, tab in ipairs(tabs) do
         cache[tab] = resolve(saved.cache[i] or {})
@@ -49,7 +49,7 @@ function M.deserialize_state(state, opts)
             return false
         end
     end
-    if not current() then
+    if not current() or not intact() then
         return false
     end
     preserve_edits(cache)
@@ -59,7 +59,8 @@ function M.deserialize_state(state, opts)
     -- orphans, never replay an obsolete snapshot over a newer restore.
     local previous = core.cache
     local function apply()
-        if not core.unlist_except(cache[active], current) then
+        local valid, changed = core.unlist_except(cache[active], current)
+        if not valid or not intact(changed) then
             return false
         end
         core.publish(cache)

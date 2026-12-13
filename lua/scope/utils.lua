@@ -44,7 +44,8 @@ function U.resolver(current, include)
         by_name[vim.api.nvim_buf_get_name(buf)] = buf
     end
     local may_have_changed = false
-    return function(names)
+    local expected = {}
+    local function resolve(names)
         local ids, seen = {}, {}
         for _, name in ipairs(names) do
             if name ~= "" and (not include or include(name)) then
@@ -63,16 +64,40 @@ function U.resolver(current, include)
                         return nil
                     end
                     assert(buf > 0 and vim.api.nvim_buf_is_valid(buf), "Scope: could not restore buffer " .. name)
+                    local actual = vim.api.nvim_buf_get_name(buf)
+                    -- A BufNew handler may have renamed this very buffer. A
+                    -- different spelling can also be a legitimate alias, so
+                    -- ask Neovim whether the original path still resolves here.
+                    if current and actual ~= name and (vim.fn.bufadd(name) ~= buf or not current()) then
+                        return nil
+                    end
                     by_name[name] = buf
+                    expected[buf] = expected[buf] or actual
                 end
                 if not seen[buf] then
                     ids[#ids + 1] = buf
                     seen[buf] = true
+                    expected[buf] = expected[buf] or name
                 end
             end
         end
         return ids
     end
+
+    -- A later callback can also invalidate a file resolved in an earlier
+    -- group. Only recheck names across operations that can run callbacks.
+    local function intact(after_unlist)
+        if may_have_changed or after_unlist then
+            for buf, name in pairs(expected) do
+                if not vim.api.nvim_buf_is_valid(buf) or vim.api.nvim_buf_get_name(buf) ~= name then
+                    return false
+                end
+            end
+            may_have_changed = false
+        end
+        return true
+    end
+    return resolve, intact
 end
 
 ---Resolve one group of literal names in order, skipping unnamed entries and duplicate IDs.
