@@ -235,8 +235,10 @@ function M.on_tab_enter(event, guard)
     local tab = vim.api.nvim_get_current_tabpage()
     if event and restored_tab and restored_tab ~= tab then
         -- A restore inside TabLeave listed the *outgoing* tab's new group.
-        -- Drop those flags once the actual destination is known.
-        restored_tab = nil
+        -- Drop those flags once the destination is known. Its trailing
+        -- BufEnter still belongs to the same switch, even if the window
+        -- displays a file the restore assigned to a different tab.
+        restored_tab = tab
         if not M.unlist_except(cache[tab] or {}, M.guard()) then
             return
         end
