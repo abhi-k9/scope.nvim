@@ -59,21 +59,10 @@ function M.deserialize_state(state, opts)
     -- orphans, never replay an obsolete snapshot over a newer restore.
     local previous = core.cache
     local function apply()
-        -- Retained buffers need no BufDelete/BufAdd pair. Each real change
-        -- can run an autocmd that loads another session or reorders the tabs.
-        local retained = {}
-        for _, buf in ipairs(cache[active]) do
-            retained[buf] = true
+        if not core.unlist_except(cache[active], current) then
+            return false
         end
-        for _, buf in ipairs(utils.get_valid_buffers()) do
-            if not retained[buf] and vim.api.nvim_buf_is_valid(buf) then
-                vim.bo[buf].buflisted = false
-                if not current() then
-                    return false
-                end
-            end
-        end
-        core.cache = cache
+        core.publish(cache)
         core.last_tab = opts.reset_last_tab and 0 or tabs[saved.last_tab] or active
         current = core.guard(opts.guard)
         core.on_tab_enter(nil, current)

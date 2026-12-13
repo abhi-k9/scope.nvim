@@ -16,12 +16,27 @@ local inherited_view
 -- A scheduled deletion repair is only valid until the next tab switch or load.
 local pending_recovery
 local generation = 0
+-- A restore can finish between TabLeave and BufEnter. The remaining
+-- events still belong to the original switch, not a new buffer visit.
+local restored_tab
 
 -- Even a switch away and back, or an incoming session with no metadata,
 -- ends the lifetime of deferred work for the previous layout.
 function M.invalidate()
     generation = generation + 1
-    inherited_view, pending_recovery = nil, nil
+    inherited_view, pending_recovery, restored_tab = nil, nil, nil
+end
+
+function M.publish(groups)
+    M.invalidate()
+    M.cache = groups
+    restored_tab = vim.api.nvim_get_current_tabpage()
+end
+
+function M.on_buf_leave()
+    -- An explicit :buffer immediately after restore must still work, even
+    -- before the next event-loop turn. Expire the marker on the real leave.
+    restored_tab = nil
 end
 
 local function set_listed(buf, value)
@@ -85,7 +100,12 @@ function M.on_buf_enter()
             vim.bo[view.buf].buflisted = false
         end
     end
-    -- Opening a scoped buffer by number makes it part of this tab as well.
+    -- A nested restore may have deliberately assigned this window's file
+    -- to another tab. The next genuine visit starts with BufLeave.
+    if restored_tab or vim.api.nvim_get_current_buf() ~= buf then
+        restored_tab = nil
+        return
+    end
     if not vim.bo[buf].buflisted and is_cached(buf) then
         vim.bo[buf].buflisted = true
     end
@@ -95,7 +115,7 @@ function M.on_tab_new_entered()
     local buf = vim.api.nvim_get_current_buf()
     local tab = vim.api.nvim_get_current_tabpage()
     local source = M.cache[M.last_tab]
-    if not source or not vim.tbl_contains(source, buf) then
+    if restored_tab or not source or not vim.tbl_contains(source, buf) then
         return
     end
     -- :tab sb with no argument keeps the current file. :tab sb N, :tab split
@@ -109,7 +129,12 @@ function M.on_tab_new_entered()
             end
         end)
     end
-    vim.bo[buf].buflisted = true
+    if vim.fn.buflisted(buf) == 0 then
+        set_listed(buf, true)
+        if restored_tab or vim.api.nvim_get_current_tabpage() ~= tab or M.cache[M.last_tab] ~= source then
+            return
+        end
+    end
     -- CTRL-W T briefly leaves the new tab before TabNewEntered, giving it a snapshot.
     -- A plain :tab sb normally has no destination snapshot yet and keeps the source membership.
     if not M.cache[tab] then
@@ -130,6 +155,24 @@ end
 function M.revalidate()
     local tab = vim.api.nvim_get_current_tabpage()
     M.cache[tab] = utils.get_valid_buffers()
+end
+
+-- Only change the difference between the live list and the requested
+-- group. A real flag change can synchronously publish a newer session.
+function M.unlist_except(group, current, listed)
+    local retained = {}
+    for _, buf in ipairs(group) do
+        retained[buf] = true
+    end
+    for _, buf in ipairs(listed or utils.get_valid_buffers()) do
+        if not retained[buf] and vim.fn.buflisted(buf) == 1 then
+            set_listed(buf, false)
+            if not current() then
+                return false
+            end
+        end
+    end
+    return true
 end
 
 ---Relist surviving buffers from a snapshot and return the first one for recovery.
@@ -162,9 +205,17 @@ local function run_hook(hook)
     end
 end
 
-function M.on_tab_enter(_, guard)
+function M.on_tab_enter(event, guard)
     local cache = M.cache
     local tab = vim.api.nvim_get_current_tabpage()
+    if event and restored_tab and restored_tab ~= tab then
+        -- A restore inside TabLeave listed the *outgoing* tab's new group.
+        -- Drop those flags once the actual destination is known.
+        restored_tab = nil
+        if not M.unlist_except(cache[tab] or {}, M.guard()) then
+            return
+        end
+    end
     run_hook(config.hooks.pre_tab_enter)
     if cache ~= M.cache or tab ~= vim.api.nvim_get_current_tabpage() or (guard and not guard()) then
         return

@@ -78,7 +78,7 @@ function M.reconcile(include, guard)
     if not current() then
         return false
     end
-    core.cache = groups
+    core.publish(groups)
     current = core.guard(guard)
     for i = first, #groups[active] do
         local buf = groups[active][i]
