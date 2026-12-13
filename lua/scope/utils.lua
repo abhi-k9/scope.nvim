@@ -17,10 +17,10 @@ end
 ---Convert a cached group to session names. Wiped IDs can remain in an inactive tab's snapshot.
 ---@param buf_nums integer[]
 ---@return string[] names Unnamed buffers contribute an empty string, which restore skips.
-function U.get_buffer_names(buf_nums)
+function U.get_buffer_names(buf_nums, include)
     local buf_names = {}
     for _, buf in ipairs(buf_nums) do
-        if vim.api.nvim_buf_is_valid(buf) then
+        if vim.api.nvim_buf_is_valid(buf) and (not include or include(buf)) then
             buf_names[#buf_names + 1] = vim.api.nvim_buf_get_name(buf)
         end
     end
@@ -35,27 +35,44 @@ function U.validate_buffer_names(names)
     end
 end
 
----Resolve one tab's saved names in order, skipping unnamed entries and duplicate IDs.
----Pass literal filenames, including spaces and percent signs, directly to bufadd().
----It may fire BufNew while creating an unloaded buffer.
+-- Build an exact-name index once per restore. bufadd() searches the
+-- editor's buffer list for every call. Only misses need that search and
+-- Neovim's native path handling (case folding, separators, aliases, etc.).
+function U.resolver(current, include)
+    local by_name = {}
+    for _, buf in ipairs(vim.api.nvim_list_bufs()) do
+        by_name[vim.api.nvim_buf_get_name(buf)] = buf
+    end
+    return function(names)
+        local ids, seen = {}, {}
+        for _, name in ipairs(names) do
+            if name ~= "" and (not include or include(name)) then
+                local buf = by_name[name]
+                -- A previous BufNew callback could rename or wipe an indexed buffer.
+                if not buf or not vim.api.nvim_buf_is_valid(buf) or vim.api.nvim_buf_get_name(buf) ~= name then
+                    buf = vim.fn.bufadd(name)
+                    if current and not current() then
+                        return nil
+                    end
+                    assert(buf > 0 and vim.api.nvim_buf_is_valid(buf), "Scope: could not restore buffer " .. name)
+                    by_name[name] = buf
+                end
+                if not seen[buf] then
+                    ids[#ids + 1] = buf
+                    seen[buf] = true
+                end
+            end
+        end
+        return ids
+    end
+end
+
+---Resolve one group of literal names in order, skipping unnamed entries and duplicate IDs.
 ---@param buf_names string[]
 ---@return integer[] buffers
 function U.get_buffer_ids(buf_names)
     U.validate_buffer_names(buf_names)
-    local ids = {}
-    local seen = {}
-    for _, name in ipairs(buf_names) do
-        if name ~= "" then
-            -- bufadd() reuses an existing buffer or creates an unloaded, unlisted one.
-            local buf = vim.fn.bufadd(name)
-            assert(buf > 0, "Scope: could not restore buffer " .. name)
-            if not seen[buf] then
-                ids[#ids + 1] = buf
-                seen[buf] = true
-            end
-        end
-    end
-    return ids
+    return U.resolver()(buf_names)
 end
 
 ---Preserve the original no-return contract for integrations that only create buffers.

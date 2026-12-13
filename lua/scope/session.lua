@@ -1,4 +1,6 @@
 local utils = require("scope.utils")
+local core = require("scope.core")
+local membership = require("scope.membership")
 local M = {}
 
 -- Validate every group before creating even the first buffer. This includes
@@ -12,75 +14,85 @@ local function decode_state(state)
     return scope_state
 end
 
-local function resolve_groups(tabs, groups)
-    local cache = {}
-    for i, tab in ipairs(tabs) do
-        if groups[i] then
-            cache[tab] = utils.get_buffer_ids(groups[i])
-        end
+-- Missing groups cannot describe an unnamed draft. Preserve real edits in
+-- memory without adding empty names or changing the portable session format.
+local function preserve_edits(groups)
+    local edits = {}
+    for _, info in ipairs(vim.fn.getbufinfo({ bufmodified = 1 })) do
+        edits[#edits + 1] = info.bufnr
     end
-    return cache
+    if #edits > 0 then
+        membership.repair(groups, edits, function(buf)
+            return vim.bo[buf].buftype == ""
+        end)
+    end
 end
 
----Restore named buffers after the session manager has recreated the tab layout.
+---Restore after the session manager has recreated the tab layout.
 ---@param state string JSON produced by serialize_state().
+---@param opts? {filter?: fun(name: string): boolean, guard?: fun(): boolean, reset_last_tab?: boolean}
 ---@return boolean applied False if a newer restore or tab change superseded this one.
-function M.deserialize_state(state)
+function M.deserialize_state(state, opts)
+    opts = opts or {}
     local saved = decode_state(state)
-    local core = require("scope.core")
     local tabs = vim.api.nvim_list_tabpages()
     local active = vim.api.nvim_get_current_tabpage()
-    local previous = core.cache
-    local cache = resolve_groups(tabs, saved.cache)
-
-    -- bufadd() can run BufNew handlers. A nested restore publishes its own
-    -- cache, and a tab move changes the meaning of the saved positions.
-    local function still_current(expected)
-        return core.cache == expected and vim.api.nvim_get_current_tabpage() == active
-    end
-    if not still_current(previous) or not vim.deep_equal(tabs, vim.api.nvim_list_tabpages()) then
+    local current = core.guard(opts.guard)
+    if not current() then
         return false
     end
+    local resolve = utils.resolver(current, opts.filter)
+    local cache = {}
+    for i, tab in ipairs(tabs) do
+        cache[tab] = resolve(saved.cache[i] or {})
+        if not cache[tab] then
+            return false
+        end
+    end
+    if not current() then
+        return false
+    end
+    preserve_edits(cache)
 
-    -- Keep retained buffers listed. Flipping their flags would fire a spurious
-    -- BufDelete/BufAdd pair for every open file on an otherwise identical load.
+    -- Retained buffers need no BufDelete/BufAdd pair. Each real change
+    -- can run an autocmd that loads another session or reorders the tabs.
     local retained = {}
-    for _, buf in ipairs(cache[active] or {}) do
+    for _, buf in ipairs(cache[active]) do
         retained[buf] = true
     end
     for _, buf in ipairs(utils.get_valid_buffers()) do
         if not retained[buf] and vim.api.nvim_buf_is_valid(buf) then
             vim.bo[buf].buflisted = false
-            -- BufDelete can synchronously load a different session.
-            if not still_current(previous) then
+            if not current() then
                 return false
             end
         end
     end
-    if not vim.deep_equal(tabs, vim.api.nvim_list_tabpages()) then
-        return false
-    end
     core.cache = cache
-    core.last_tab = tabs[saved.last_tab] or active
-    core.on_tab_enter()
-    return still_current(cache)
+    core.last_tab = opts.reset_last_tab and 0 or tabs[saved.last_tab] or active
+    current = core.guard(opts.guard)
+    core.on_tab_enter(nil, current)
+    return current()
 end
 
 ---Serialize the scopes in display order. Tab handles only identify tabs in this Neovim process.
 ---@param last_tab? integer Tab handle to record (defaults to the most recently left tab).
+---@param opts? {filter?: fun(buf: integer): boolean, reset_last_tab?: boolean}
 ---@return string state JSON with cache[i] holding filenames for tab i and last_tab holding a 1-based position.
-function M.serialize_state(last_tab)
-    local core = require("scope.core")
+function M.serialize_state(last_tab, opts)
+    opts = opts or {}
     local tabs = vim.api.nvim_list_tabpages()
     core.revalidate()
     local scope_cache = {}
     for i, tab in ipairs(tabs) do
-        scope_cache[i] = utils.get_buffer_names(core.cache[tab] or {})
+        scope_cache[i] = utils.get_buffer_names(core.cache[tab] or {}, opts.filter)
     end
     last_tab = last_tab or core.last_tab
     local state = {
         cache = scope_cache,
-        last_tab = vim.api.nvim_tabpage_is_valid(last_tab) and vim.api.nvim_tabpage_get_number(last_tab) or 1,
+        last_tab = opts.reset_last_tab and 0
+            or vim.api.nvim_tabpage_is_valid(last_tab) and vim.api.nvim_tabpage_get_number(last_tab)
+            or 1,
     }
     return vim.json.encode(state)
 end
@@ -89,7 +101,11 @@ end
 function M.load_state()
     local state = vim.g.ScopeState
     if state ~= nil then
-        M.deserialize_state(state)
+        return M.deserialize_state(state, {
+            guard = function()
+                return vim.g.ScopeState == state
+            end,
+        })
     end
 end
 
