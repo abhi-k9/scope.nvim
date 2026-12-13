@@ -14,7 +14,7 @@ To compare revisions, use the same script, Neovim executable, empty working dire
 
 ## Linux measurements
 
-The pin was `3a7eeb591f75e7e478b5d9ebf00ddf94516a9a11`. The revised Lua tree was `6cc604166a1bff3951b7e3b81fcb24bafbc35c0d`. Each version ran in four fresh processes in the order pin, revised, revised, pin. Match cycle numbers within the first pair and then within the second pair. Each row has **200 pairs**. Cells show **median / p95 / minimum–maximum** in milliseconds. The p95 uses nearest rank. The last column summarizes revised minus pin for each pair. Negative changes mean less elapsed time.
+The pin was `3a7eeb591f75e7e478b5d9ebf00ddf94516a9a11`. The revised Lua tree was `a25272e6e2ec30539aae22a03b9bb5f7e9a9de3a`. Each version ran in four fresh processes in the order pin, revised, revised, pin. Match cycle numbers within the first pair and then within the second pair. Each row has **200 pairs**. Cells show **median / p95 / minimum–maximum** in milliseconds. The p95 uses nearest rank. The last column summarizes revised minus pin for each pair. Negative changes mean less elapsed time.
 
 The revised code enumerates buffers once per warm restore or reconciliation, down from twice. A miss during filename resolution can run callbacks, so Scope refreshes the list in that case. Unchanged restores and reconciliation had lower medians on all three versions. A changed restore rechecks the resolved names after unlisting, which adds work. Use the distributions to judge small differences. These runs exclude session file I/O, window reconstruction and user plugins.
 
@@ -22,43 +22,43 @@ The revised code enumerates buffers once per warm restore or reconciliation, dow
 
 | Operation | Pin | Revised | Paired change |
 | --- | --- | --- | --- |
-| Active list | 0.1305 / 0.1833 / 0.1260–1.8874 | 0.1294 / 0.1891 / 0.1248–0.3472 | -0.0007 / 0.0600 / -1.7214–0.2196 |
-| Inactive list | 0.0058 / 0.0144 / 0.0050–0.0571 | 0.0058 / 0.0093 / 0.0049–0.0587 | -0.0003 / 0.0026 / -0.0515–0.0532 |
-| All owners | 0.1329 / 0.2021 / 0.1255–0.2933 | 0.1323 / 0.1914 / 0.1260–0.4718 | -0.0015 / 0.0553 / -0.1631–0.3412 |
-| Capture | 0.3595 / 0.5340 / 0.3276–0.6213 | 0.3630 / 0.5729 / 0.3272–1.8835 | -0.0006 / 0.2188 / -0.2360–1.5483 |
-| Reconcile | 0.2306 / 0.3665 / 0.2032–0.5566 | 0.2216 / 0.3507 / 0.1844–0.7176 | -0.0179 / 0.0945 / -0.3148–0.4952 |
-| Unchanged restore | 0.8080 / 1.0426 / 0.7396–1.8108 | 0.7760 / 0.9979 / 0.7184–1.3146 | -0.0319 / 0.2018 / -1.0863–0.5279 |
-| Changed restore | 1.7237 / 2.1368 / 1.5600–3.5141 | 1.7994 / 2.2733 / 1.6551–4.4169 | 0.0910 / 0.4840 / -1.7726–2.6602 |
-| Switch | 1.7776 / 2.0471 / 1.6389–8.3991 | 1.7554 / 2.0287 / 1.6500–2.7735 | -0.0103 / 0.2705 / -6.7036–0.9614 |
-| Close | 0.9125 / 1.1261 / 0.8420–1.4674 | 0.9118 / 1.1118 / 0.8509–1.7060 | 0.0020 / 0.2128 / -0.4716–0.7883 |
+| Active list | 0.1296 / 0.1873 / 0.1243–0.3604 | 0.1294 / 0.1600 / 0.1234–0.1906 | -0.0001 / 0.0260 / -0.2297–0.0632 |
+| Inactive list | 0.0057 / 0.0096 / 0.0050–0.0430 | 0.0057 / 0.0077 / 0.0049–0.0501 | -0.0001 / 0.0017 / -0.0234–0.0182 |
+| All owners | 0.1327 / 0.1898 / 0.1253–1.0051 | 0.1325 / 0.1808 / 0.1256–0.4061 | -0.0007 / 0.0407 / -0.8740–0.2422 |
+| Capture | 0.3586 / 0.5390 / 0.3283–0.7734 | 0.3551 / 0.4383 / 0.3264–0.7086 | -0.0032 / 0.0909 / -0.4249–0.3368 |
+| Reconcile | 0.2293 / 0.3701 / 0.2011–0.5519 | 0.2164 / 0.2969 / 0.1878–0.5306 | -0.0132 / 0.0668 / -0.3246–0.1825 |
+| Unchanged restore | 0.8089 / 1.0027 / 0.7369–1.2279 | 0.7726 / 0.8901 / 0.7267–1.2145 | -0.0264 / 0.1133 / -0.4941–0.4147 |
+| Changed restore | 1.7144 / 2.0506 / 1.5550–4.9009 | 1.7463 / 1.9879 / 1.6578–2.1498 | 0.0593 / 0.3265 / -3.1140–0.5219 |
+| Switch | 1.7628 / 2.1111 / 1.6287–3.8766 | 1.7552 / 1.9841 / 1.6594–3.1144 | 0.0099 / 0.2505 / -2.1121–1.4595 |
+| Close | 0.8996 / 1.0847 / 0.8348–2.5386 | 0.9035 / 1.0872 / 0.8498–1.2414 | 0.0045 / 0.2005 / -1.6661–0.3826 |
 
 ### Neovim 0.12.6
 
 | Operation | Pin | Revised | Paired change |
 | --- | --- | --- | --- |
-| Active list | 0.1362 / 0.1864 / 0.1268–0.3775 | 0.1311 / 0.1620 / 0.1268–0.2388 | -0.0039 / 0.0236 / -0.2155–0.1096 |
-| Inactive list | 0.0057 / 0.0102 / 0.0050–0.0270 | 0.0057 / 0.0075 / 0.0051–0.0489 | 0.0000 / 0.0012 / -0.0103–0.0260 |
-| All owners | 0.1389 / 0.1967 / 0.1273–0.3584 | 0.1348 / 0.1925 / 0.1291–0.2278 | -0.0027 / 0.0335 / -0.2251–0.0853 |
-| Capture | 0.3705 / 0.5173 / 0.3399–1.2461 | 0.3624 / 0.5173 / 0.3339–2.3994 | -0.0118 / 0.1369 / -0.7728–2.0097 |
-| Reconcile | 0.2400 / 0.4248 / 0.2110–0.9133 | 0.2154 / 0.3391 / 0.1871–0.4299 | -0.0260 / 0.1114 / -0.7182–0.2128 |
-| Unchanged restore | 0.8246 / 1.1312 / 0.7515–2.6192 | 0.7721 / 0.9705 / 0.7244–2.8727 | -0.0419 / 0.1107 / -1.8721–2.0368 |
-| Changed restore | 1.7678 / 2.1591 / 1.6065–14.9968 | 1.7456 / 2.0436 / 1.6532–3.5224 | 0.0082 / 0.3315 / -13.2694–1.6234 |
-| Switch | 1.7749 / 2.2088 / 1.6386–4.1235 | 1.7309 / 1.9248 / 1.6519–2.3477 | -0.0411 / 0.1760 / -2.3289–0.6697 |
-| Close | 0.9087 / 1.1675 / 0.8463–2.9451 | 0.9003 / 1.0686 / 0.8507–1.4534 | -0.0103 / 0.1628 / -2.0533–0.5491 |
+| Active list | 0.1320 / 0.2099 / 0.1274–0.4592 | 0.1319 / 0.1695 / 0.1269–2.4712 | -0.0002 / 0.0332 / -0.3266–2.3391 |
+| Inactive list | 0.0059 / 0.0136 / 0.0050–0.0327 | 0.0058 / 0.0170 / 0.0051–0.0546 | -0.0000 / 0.0086 / -0.0205–0.0488 |
+| All owners | 0.1342 / 0.2077 / 0.1275–0.4250 | 0.1348 / 0.1825 / 0.1287–0.8664 | -0.0002 / 0.0416 / -0.2856–0.7330 |
+| Capture | 0.3696 / 0.5484 / 0.3399–0.9502 | 0.3661 / 0.4608 / 0.3357–2.3898 | -0.0084 / 0.1069 / -0.5880–2.0434 |
+| Reconcile | 0.2331 / 0.3972 / 0.2036–0.6888 | 0.2148 / 0.3403 / 0.1886–0.4712 | -0.0181 / 0.0716 / -0.4695–0.2614 |
+| Unchanged restore | 0.8270 / 1.3252 / 0.7509–6.8618 | 0.7861 / 0.9119 / 0.7312–1.1915 | -0.0431 / 0.1185 / -5.9896–0.3750 |
+| Changed restore | 1.7715 / 2.5857 / 1.5897–8.0821 | 1.7747 / 2.0293 / 1.6627–2.3125 | 0.0307 / 0.3052 / -6.2553–0.5008 |
+| Switch | 1.7577 / 2.4328 / 1.6250–14.6113 | 1.7423 / 2.0111 / 1.6769–7.7339 | -0.0084 / 0.2746 / -12.8431–5.8780 |
+| Close | 0.9045 / 1.1760 / 0.8398–1.8357 | 0.9124 / 1.0583 / 0.8505–1.4063 | 0.0030 / 0.1201 / -0.9597–0.5430 |
 
 ### Neovim 0.13.0
 
 | Operation | Pin | Revised | Paired change |
 | --- | --- | --- | --- |
-| Active list | 0.1764 / 0.2257 / 0.1679–0.4205 | 0.1790 / 0.2217 / 0.1691–4.3117 | 0.0025 / 0.0461 / -0.2380–4.1385 |
-| Inactive list | 0.0054 / 0.0109 / 0.0047–0.0315 | 0.0060 / 0.0161 / 0.0048–0.1902 | 0.0004 / 0.0082 / -0.0263–0.1827 |
-| All owners | 0.1558 / 0.2068 / 0.1455–0.3396 | 0.1558 / 0.2002 / 0.1485–0.4292 | 0.0012 / 0.0419 / -0.1830–0.2790 |
-| Capture | 0.3957 / 0.5158 / 0.3676–0.6108 | 0.4058 / 0.5558 / 0.3746–0.7589 | 0.0106 / 0.1359 / -0.2298–0.3775 |
-| Reconcile | 0.2617 / 0.4285 / 0.2364–0.5482 | 0.2394 / 0.3535 / 0.2090–0.4802 | -0.0218 / 0.0829 / -0.3234–0.2337 |
-| Unchanged restore | 0.8578 / 1.0946 / 0.8016–4.4677 | 0.8291 / 1.0754 / 0.7777–3.1060 | -0.0270 / 0.2378 / -3.5975–2.2990 |
-| Changed restore | 1.6972 / 2.0353 / 1.5847–2.6656 | 1.7991 / 2.1234 / 1.6916–2.3590 | 0.0855 / 0.4270 / -0.7949–0.6861 |
-| Switch | 1.6784 / 1.9346 / 1.6101–4.8039 | 1.6975 / 2.0153 / 1.6076–10.4886 | 0.0175 / 0.3449 / -3.0271–8.8243 |
-| Close | 0.9297 / 1.0283 / 0.8789–2.7703 | 0.9210 / 1.1066 / 0.8688–1.3855 | -0.0125 / 0.1804 / -1.7297–0.4743 |
+| Active list | 0.1789 / 0.2254 / 0.1664–0.6112 | 0.1801 / 0.2180 / 0.1691–0.2584 | -0.0002 / 0.0385 / -0.4352–0.0673 |
+| Inactive list | 0.0055 / 0.0116 / 0.0048–0.0249 | 0.0055 / 0.0087 / 0.0046–0.0324 | -0.0000 / 0.0029 / -0.0201–0.0269 |
+| All owners | 0.1570 / 0.2150 / 0.1483–0.3709 | 0.1580 / 0.2195 / 0.1476–0.2669 | 0.0016 / 0.0405 / -0.2172–0.0842 |
+| Capture | 0.4054 / 0.6159 / 0.3746–0.7557 | 0.4077 / 0.5590 / 0.3752–0.8136 | 0.0037 / 0.1261 / -0.3345–0.3229 |
+| Reconcile | 0.2654 / 0.4009 / 0.2404–4.2496 | 0.2454 / 0.3520 / 0.2105–0.8403 | -0.0228 / 0.0700 / -3.9669–0.5975 |
+| Unchanged restore | 0.8781 / 1.1146 / 0.8011–1.3098 | 0.8298 / 0.9517 / 0.7808–1.2845 | -0.0462 / 0.0917 / -0.4911–0.2731 |
+| Changed restore | 1.7390 / 2.0844 / 1.6113–2.5721 | 1.7868 / 2.0322 / 1.6849–3.9934 | 0.0499 / 0.3392 / -0.7716–2.1894 |
+| Switch | 1.7178 / 1.9678 / 1.6168–2.6499 | 1.6847 / 1.8791 / 1.6140–2.1501 | -0.0313 / 0.1464 / -0.9816–0.4326 |
+| Close | 0.9428 / 1.1501 / 0.8821–2.3598 | 0.9206 / 1.0933 / 0.8614–11.5544 | -0.0203 / 0.1702 / -1.4247–10.5806 |
 
 ## Visibility, cache size and retained memory
 
@@ -70,8 +70,19 @@ The table shows increases in KiB between cycle 0 after warmup and cycle 100. Eac
 
 | Neovim | Pin Lua | Revised Lua | Pin RSS | Revised RSS |
 | --- | --- | --- | --- | --- |
-| 0.12.0 | 62.1, 63.3 | 67.8, 65.8 | 512, 640 | 640, 384 |
-| 0.12.6 | 56.9, 60.5 | 73.6, 66.1 | 640, 256 | 512, 256 |
-| 0.13.0 | 68.4, 61.9 | 78.4, 86.4 | 640, 384 | 384, 640 |
+| 0.12.0 | 62.9, 60.6 | 65.3, 69.2 | 256, 384 | 256, 256 |
+| 0.12.6 | 60.1, 51.4 | 73.5, 73.1 | 256, 128 | 256, 384 |
+| 0.13.0 | 60.9, 59.1 | 85.9, 72.6 | 512, 512 | 256, 384 |
 
-In a separate 0.12.6 control with `--cmd 'lua jit.off()'`, Lua changed from 684.1 to 684.0 KiB on the pin and 687.0 to 686.9 KiB on the revision. Both RSS readings were unchanged. The control helps distinguish JIT warmup from retained membership data. A 100-cycle run cannot rule out slower growth over longer sessions.
+In a separate 0.12.6 control with `--cmd 'lua jit.off()'`, the Lua heap changed from 684.7 to 684.6 KiB on the pin and stayed at 688.1 KiB on the revision. RSS stayed constant on the pin and rose by 128 KiB on the revision.
+
+### Longer runs
+
+Each process ran the revised code with 1,000 buffers for 1,000 measured cycles. Every checkpoint retained ten Scope handlers and 1,000 memberships, and each wipe probe left zero dead IDs. The table shows the Lua heap and RSS in KiB after warmup, at cycle 250 and at cycle 1,000. These are process measurements, so JIT compilation and allocator reuse affect the readings.
+
+| Neovim | Lua at 0 / 250 / 1,000 | RSS at 0 / 250 / 1,000 |
+| --- | --- | --- |
+| 0.12.0 | 958.7 / 1037.9 / 1038.3 | 40884 / 41652 / 41780 |
+| 0.12.6 | 969.7 / 1043.5 / 1043.5 | 40916 / 41684 / 41684 |
+| 0.13.0 | 981.4 / 1063.2 / 1063.5 | 41100 / 41868 / 41868 |
+| 0.12.6, JIT off | 720.4 / 720.3 / 720.3 | 40400 / 40400 / 40528 |
