@@ -29,9 +29,11 @@ local function set_listed(buf, value)
 end
 
 -- Scope unlists a buffer *before* BufDelete fires. A native :bdelete
--- fires while the buffer is still listed and may keep its ID.
+-- fires while the buffer is still listed and may keep its ID. Wiping an
+-- unlisted buffer skips BufDelete entirely. Handle that case at BufWipeout.
 function M.on_buf_delete(event)
-    if vim.fn.buflisted(event.buf) == 0 then
+    local listed = vim.fn.buflisted(event.buf) == 1
+    if (event.event == "BufDelete") ~= listed then
         return
     end
     for tab, group in pairs(M.cache) do
@@ -245,6 +247,9 @@ function M.recover_edits()
 end
 
 function M.on_tab_closed()
+    if not vim.api.nvim_tabpage_is_valid(M.last_tab) then
+        M.last_tab = 0
+    end
     run_hook(config.hooks.pre_tab_close)
     local current_buf = vim.api.nvim_get_current_buf()
     local current_tab = vim.api.nvim_get_current_tabpage()

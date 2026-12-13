@@ -24,7 +24,7 @@ function M.setup(overrides)
     -- Recreating the named group clears old callbacks when setup() runs again.
     local group = vim.api.nvim_create_augroup("ScopeAU", {})
     vim.api.nvim_create_autocmd("BufEnter", { group = group, callback = core.on_buf_enter })
-    vim.api.nvim_create_autocmd("BufDelete", { group = group, callback = core.on_buf_delete })
+    vim.api.nvim_create_autocmd({ "BufDelete", "BufWipeout" }, { group = group, callback = core.on_buf_delete })
     vim.api.nvim_create_autocmd("TabEnter", { group = group, callback = core.on_tab_enter })
     vim.api.nvim_create_autocmd("TabLeave", { group = group, callback = core.on_tab_leave })
     vim.api.nvim_create_autocmd("TabClosed", { group = group, callback = core.on_tab_closed })
