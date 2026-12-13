@@ -111,12 +111,17 @@ unloaded and will be listed when you enter its tab. Unnamed buffers have no
 filename to restore. The host recreates windows and decides how to handle
 files missing from the saved groups. Save edits separately.
 
-deserialize_state() returns true on success. It returns false if a newer
-restore or tab change takes over. Let the newer operation finish. Invalid
-JSON, malformed groups and filenames containing NUL raise an error before
-Scope creates buffers. A later editor error or interrupted restore can leave
-newly created buffers in Neovim. Retained files stay listed throughout a
-restore, avoiding unnecessary |BufDelete| and |BufAdd| events.
+deserialize_state() returns true on success. It can return false when a
+newer restore takes over, the tabs change or a callback invalidates a file
+before Scope applies the new groups. Skip follow-up work for a cancelled
+restore. If a callback starts a new restore during a tab switch, the final
+|BufEnter| respects the new ownership. An explicit visit later can still
+share the file between tabs.
+
+Invalid JSON, malformed groups and filenames containing NUL raise an error
+before Scope creates buffers. A later error or cancellation can leave newly
+created buffers in Neovim. Retained files stay listed throughout a restore,
+avoiding unnecessary |BufDelete| and |BufAdd| events.
 
 Session policies ~                                      *scope-session-policy*
 Both functions accept optional policies. Keep predicates free of side effects.

@@ -186,6 +186,7 @@ require("resession").setup({
 | A bufferline shows files from other tabs | Compare `:ls` with `:ls!`. Configure the bufferline to show listed buffers and refresh it in `post_tab_enter` if needed. |
 | A file explorer shows the same tree in every tab | Scope tracks buffer membership. The explorer owns its tree, root directory, and windows. Check its per-tab settings and use `:tcd` for a tab-local directory. |
 | A restored tab is missing files | Check `:set sessionoptions?` for `globals` and `tabpages`. Verify that the session file contains `ScopeState` and that the manager restores tabs in their saved order. |
+| A custom session hook sees `deserialize_state()` return `false` | Skip the remaining work for that restore. Another restore, a tab change or a file renamed or deleted during a callback can interrupt it. See `:help scope-session-api`. |
 | A restore callback runs twice | Choose one restore path. Use either Scope's automatic restore or the manager's post-load hook. Normal tab switches while rebuilding windows also run tab hooks. |
 
 ## Development
