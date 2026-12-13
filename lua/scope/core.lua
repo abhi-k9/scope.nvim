@@ -13,6 +13,41 @@ M.last_tab = 0
 -- Some :tab commands create a window showing the source file and only then
 -- enter their destination. Keep the inherited view provisional for this turn.
 local inherited_view
+-- A scheduled deletion repair is only valid until the next tab switch or load.
+local pending_recovery
+
+local function set_listed(buf, value)
+    vim.api.nvim_set_option_value("buflisted", value, { buf = buf })
+end
+
+-- Scope unlists a buffer *before* BufDelete fires. A native :bdelete
+-- fires while the buffer is still listed and may keep its ID.
+function M.on_buf_delete(event)
+    if vim.fn.buflisted(event.buf) == 0 then
+        return
+    end
+    for tab, group in pairs(M.cache) do
+        if vim.tbl_contains(group, event.buf) then
+            -- A close operation may still need its original list and count.
+            M.cache[tab] = vim.tbl_filter(function(buf)
+                return buf ~= event.buf
+            end, group)
+        end
+    end
+end
+
+-- Recheck after operations that may run user callbacks. A restore can
+-- replace the entire cache even if the same tab is still active.
+function M.guard(extra)
+    local cache, active = M.cache, vim.api.nvim_get_current_tabpage()
+    local tabs = vim.api.nvim_list_tabpages()
+    return function()
+        return M.cache == cache
+            and vim.api.nvim_get_current_tabpage() == active
+            and (not extra or extra())
+            and vim.deep_equal(tabs, vim.api.nvim_list_tabpages())
+    end
+end
 
 -- A tab can own a hidden buffer even when none of its windows display it.
 local function is_cached(buf, exclude_tab)
@@ -82,20 +117,22 @@ end
 
 ---Relist surviving buffers from a snapshot and return the first one for recovery.
 ---A wiped buffer loses its ID, but :bdelete can leave a valid ID that must stay unlisted.
-local function relist_buffers(buffers, deleted_buf)
+local function relist_buffers(buffers, deleted_buf, guard)
     local tab = vim.api.nvim_get_current_tabpage()
     local cache = M.cache
     local first
     for _, buf in ipairs(buffers) do
         if buf ~= deleted_buf and vim.api.nvim_buf_is_valid(buf) then
             if vim.fn.buflisted(buf) == 0 then
-                vim.bo[buf].buflisted = true
+                set_listed(buf, true)
                 -- BufAdd may have started another restore or switched tabs.
-                if M.cache ~= cache or vim.api.nvim_get_current_tabpage() ~= tab then
+                if M.cache ~= cache or vim.api.nvim_get_current_tabpage() ~= tab or (guard and not guard()) then
                     return
                 end
             end
-            first = first or buf
+            if not first and vim.fn.buflisted(buf) == 1 then
+                first = buf
+            end
         end
     end
     return first
@@ -108,30 +145,38 @@ local function run_hook(hook)
     end
 end
 
-function M.on_tab_enter()
+function M.on_tab_enter(_, guard)
     local cache = M.cache
     local tab = vim.api.nvim_get_current_tabpage()
     run_hook(config.hooks.pre_tab_enter)
-    if cache ~= M.cache or tab ~= vim.api.nvim_get_current_tabpage() then
+    if cache ~= M.cache or tab ~= vim.api.nvim_get_current_tabpage() or (guard and not guard()) then
         return
     end
     if cache[tab] then
-        relist_buffers(cache[tab])
+        relist_buffers(cache[tab], nil, guard)
     end
-    if cache == M.cache and tab == vim.api.nvim_get_current_tabpage() then
+    if cache == M.cache and tab == vim.api.nvim_get_current_tabpage() and (not guard or guard()) then
         run_hook(config.hooks.post_tab_enter)
     end
 end
 
 ---Capture the outgoing tab after its pre-hook, while its buffers are still listed.
 function M.on_tab_leave()
-    inherited_view = nil
+    inherited_view, pending_recovery = nil, nil
+    local cache, tab = M.cache, vim.api.nvim_get_current_tabpage()
     run_hook(config.hooks.pre_tab_leave)
-    local tab = vim.api.nvim_get_current_tabpage()
+    if cache ~= M.cache or tab ~= vim.api.nvim_get_current_tabpage() then
+        return
+    end
     local buffers = utils.get_valid_buffers()
     M.cache[tab] = buffers
     for _, buf in ipairs(buffers) do
-        vim.bo[buf].buflisted = false
+        if vim.api.nvim_buf_is_valid(buf) then
+            set_listed(buf, false)
+            if cache ~= M.cache or tab ~= vim.api.nvim_get_current_tabpage() then
+                return
+            end
+        end
     end
     M.last_tab = tab
     run_hook(config.hooks.post_tab_leave)
@@ -152,10 +197,15 @@ local function recover_after_delete(tab, shared_buf, buffers)
         return
     end
     local fallback = relist_buffers(buffers, shared_buf)
-    if fallback then
+    if fallback and vim.api.nvim_get_current_buf() == replacement and not vim.bo[replacement].modified then
+        local cache = M.cache
         vim.api.nvim_set_current_buf(fallback)
-        vim.bo[replacement].buflisted = false
-        M.revalidate()
+        if cache == M.cache and tab == vim.api.nvim_get_current_tabpage() then
+            if vim.api.nvim_buf_is_valid(replacement) and not vim.bo[replacement].modified then
+                set_listed(replacement, false)
+            end
+            M.revalidate()
+        end
     end
 end
 
@@ -168,11 +218,23 @@ function M.on_tab_closed()
             -- :bdelete can close the other tab before it unlists the shared buffer.
             -- Keep the closed tab's snapshot for the deferred check.
             if vim.bo[current_buf].buflisted and vim.tbl_contains(buffers, current_buf) then
+                local valid = M.guard()
+                pending_recovery = valid
                 vim.schedule(function()
-                    recover_after_delete(current_tab, current_buf, buffers)
+                    if pending_recovery == valid and valid() then
+                        pending_recovery = nil
+                        recover_after_delete(current_tab, current_buf, buffers)
+                    end
                 end)
             end
             M.cache[tab] = nil
+        end
+    end
+    -- :tabclose can leave edited files (including unnamed drafts) hidden
+    -- with no surviving owner. Do not adopt files owned by another tab.
+    for _, info in ipairs(vim.fn.getbufinfo({ bufmodified = 1 })) do
+        if info.listed == 0 and vim.bo[info.bufnr].buftype == "" and not is_cached(info.bufnr, current_tab) then
+            set_listed(info.bufnr, true)
         end
     end
     run_hook(config.hooks.post_tab_close)
@@ -234,6 +296,7 @@ end
 -- Replace every view in the source tab so refocusing a split cannot adopt
 -- the buffer again. nvim_win_call keeps focus on the invoking window.
 local function leave_buffer(tab, buf, replace, keep)
+    local valid = M.guard()
     local windows = vim.fn.win_findbuf(buf)
     local views = {}
     for _, win in ipairs(windows) do
@@ -243,8 +306,14 @@ local function leave_buffer(tab, buf, replace, keep)
     end
     -- A cached owner may have no window. Hiding the final view would destroy
     -- a wipe-on-hide buffer before the destination could use it.
-    if keep and #views > 0 and #views == #windows and vim.bo[buf].bufhidden == "wipe" then
-        vim.notify("Scope: cannot hide the last view of a buffer with bufhidden=wipe", vim.log.levels.WARN)
+    local policy = vim.bo[buf].bufhidden
+    if
+        keep
+        and #views > 0
+        and #views == #windows
+        and (policy == "wipe" or policy == "delete" or policy == "unload")
+    then
+        vim.notify("Scope: cannot hide the last view of a buffer with bufhidden=" .. policy, vim.log.levels.WARN)
         return false
     end
     if replace then
@@ -254,7 +323,10 @@ local function leave_buffer(tab, buf, replace, keep)
                     vim.cmd("hide bprevious")
                 end)
                 -- The switch itself can wipe the buffer or invoke plugin callbacks.
-                if not vim.api.nvim_buf_is_valid(buf) or vim.api.nvim_get_current_tabpage() ~= tab then
+                if not valid() then
+                    return false
+                end
+                if not vim.api.nvim_buf_is_valid(buf) then
                     M.revalidate()
                     return false
                 end
@@ -334,26 +406,58 @@ end
 function M.move_buf(bufnr, target)
     local source = vim.api.nvim_get_current_tabpage()
     if target == 0 or target == source or not vim.api.nvim_tabpage_is_valid(target) then
-        return
+        return false
     end
-    local listed = utils.get_valid_buffers()
+    M.revalidate()
+    local listed = M.cache[source]
     if not vim.tbl_contains(listed, bufnr) then
-        return
+        return false
     end
 
     -- Keep the last buffer visible in the source tab to preserve its layout.
     if #listed > 1 then
         if not leave_buffer(source, bufnr, true, true) or not vim.api.nvim_tabpage_is_valid(target) then
-            return
+            return false
         end
-        vim.bo[bufnr].buflisted = false
+        local valid = M.guard()
+        set_listed(bufnr, false)
+        if not valid() or not vim.api.nvim_buf_is_valid(bufnr) then
+            -- If just the destination disappeared, the source still owns the file.
+            if
+                M.cache[source] == listed
+                and vim.api.nvim_get_current_tabpage() == source
+                and vim.api.nvim_buf_is_valid(bufnr)
+            then
+                set_listed(bufnr, true)
+            end
+            return false
+        end
     end
-    local buffers = M.cache[target] or {}
-    if not vim.tbl_contains(buffers, bufnr) then
-        buffers[#buffers + 1] = bufnr
-    end
-    M.cache[target] = buffers
     M.revalidate()
+    return M.add(bufnr, target)
+end
+
+---Include an existing buffer without switching windows or removing any owners.
+function M.add(buf, tab)
+    local active = vim.api.nvim_get_current_tabpage()
+    tab = tab and tab ~= 0 and tab or active
+    if buf == 0 or not vim.api.nvim_buf_is_valid(buf) or not vim.api.nvim_tabpage_is_valid(tab) then
+        return false
+    end
+    if tab == active then
+        if vim.fn.buflisted(buf) == 0 then
+            local valid = M.guard()
+            set_listed(buf, true)
+            return valid() and vim.fn.buflisted(buf) == 1
+        end
+    else
+        local group = M.cache[tab] or {}
+        if not vim.tbl_contains(group, buf) then
+            group[#group + 1] = buf
+        end
+        M.cache[tab] = group
+    end
+    return true
 end
 
 return M

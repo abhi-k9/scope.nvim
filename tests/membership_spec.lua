@@ -1,0 +1,88 @@
+local utils = require("tests.test_utils")
+local scope = require("scope")
+local api = vim.api
+
+describe("tab membership", function()
+    before_each(utils.setup)
+    after_each(utils.teardown)
+
+    it("returns isolated snapshots and follows handles across tab moves", function()
+        vim.cmd.edit(utils.temp_file("saved.lua"))
+        local first, file = api.nvim_get_current_tabpage(), api.nvim_get_current_buf()
+        vim.cmd.tabnew(utils.temp_file("other.lua"))
+        local second, other = api.nvim_get_current_tabpage(), api.nvim_get_current_buf()
+        local snapshot = scope.snapshot()
+        snapshot[first][1], snapshot[second][1] = nil, nil
+        assert.same({ file }, scope.buffers(first))
+        assert.same({ other }, scope.buffers())
+        for _ = 1, 30 do
+            vim.cmd("tabmove 0")
+            vim.cmd.tabnext()
+        end
+        assert.equals(second, api.nvim_get_current_tabpage())
+        assert.is_true(scope.add(other, first))
+        assert.is_true(scope.add(other, first))
+        assert.same({ file, other }, scope.buffers(first))
+        assert.is_true(scope.add(file))
+        assert.is_true(scope.move(file, first))
+        assert.same({ other }, scope.buffers())
+        vim.cmd.tabclose()
+        assert.same({}, scope.buffers(second))
+        assert.is_false(scope.add(file, second))
+    end)
+
+    it("keeps a hidden draft reachable after closing its only owner", function()
+        vim.cmd.tabnew()
+        local draft = api.nvim_get_current_buf()
+        api.nvim_buf_set_lines(draft, 0, -1, false, { "writing" })
+        vim.cmd("hide enew")
+        vim.cmd.tabclose()
+        assert.is_true(vim.bo[draft].modified)
+        assert.is_true(vim.tbl_contains(scope.buffers(), draft))
+        assert.same({ "writing" }, api.nvim_buf_get_lines(draft, 0, -1, false))
+    end)
+
+    it("does not resurrect a shared buffer explicitly deleted with :bdelete", function()
+        vim.cmd.edit(utils.temp_file("shared.lua"))
+        local file = api.nvim_get_current_buf()
+        vim.cmd.edit(utils.temp_file("first.lua"))
+        vim.cmd.tabnew(utils.temp_file("second.lua"))
+        assert.is_true(scope.add(file))
+        vim.cmd.bdelete(file)
+        vim.cmd.tabprevious()
+        assert.equals(0, vim.fn.buflisted(file))
+        assert.is_false(vim.tbl_contains(scope.buffers(), file))
+    end)
+
+    it("keeps a modified source when hiding it would unload or delete it", function()
+        local target = api.nvim_get_current_tabpage()
+        vim.cmd.tabnew(utils.temp_file("next.lua"))
+        vim.cmd.edit(utils.temp_file("edited.lua"))
+        local buf = api.nvim_get_current_buf()
+        api.nvim_buf_set_lines(buf, 0, -1, false, { "unfinished" })
+        for _, mode in ipairs({ "unload", "delete", "wipe" }) do
+            vim.bo[buf].bufhidden = mode
+            assert.is_false(scope.move(buf, target))
+            assert.same({ "unfinished" }, api.nvim_buf_get_lines(buf, 0, -1, false))
+            assert.is_true(vim.bo[buf].modified)
+        end
+    end)
+
+    it("reconciles every visible owner, preserving existing groups and filtering hidden buffers", function()
+        vim.cmd.edit(utils.temp_file("visible.lua"))
+        local file, first = api.nvim_get_current_buf(), api.nvim_get_current_tabpage()
+        vim.cmd("tab sb")
+        vim.cmd.split()
+        local hidden = api.nvim_create_buf(false, false)
+        local panel = api.nvim_create_buf(false, true)
+        vim.bo[file].buflisted = false
+        local function include(buf)
+            return vim.bo[buf].buftype == ""
+        end
+        assert.is_true(scope.reconcile(include))
+        assert.is_true(scope.reconcile(include))
+        assert.same({ file }, scope.buffers(first))
+        assert.same({ file, hidden }, scope.buffers())
+        assert.is_false(vim.bo[panel].buflisted)
+    end)
+end)

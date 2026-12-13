@@ -2,7 +2,17 @@ local config = require("scope.config")
 local core = require("scope.core")
 local session = require("scope.session")
 
-local M = {}
+local membership = require("scope.membership")
+
+-- Keep the integration surface here. Callers never need a reference to
+-- the mutable cache, even when applying policy to just one buffer.
+local M = {
+    buffers = membership.buffers,
+    snapshot = membership.snapshot,
+    add = core.add,
+    move = core.move_buf,
+    reconcile = membership.reconcile,
+}
 
 ---Register tab tracking before opening tabs or loading a session.
 ---@param overrides? scope.Config
@@ -13,6 +23,7 @@ function M.setup(overrides)
     -- Recreating the named group clears old callbacks when setup() runs again.
     local group = vim.api.nvim_create_augroup("ScopeAU", {})
     vim.api.nvim_create_autocmd("BufEnter", { group = group, callback = core.on_buf_enter })
+    vim.api.nvim_create_autocmd("BufDelete", { group = group, callback = core.on_buf_delete })
     vim.api.nvim_create_autocmd("TabEnter", { group = group, callback = core.on_tab_enter })
     vim.api.nvim_create_autocmd("TabLeave", { group = group, callback = core.on_tab_leave })
     vim.api.nvim_create_autocmd("TabClosed", { group = group, callback = core.on_tab_closed })
