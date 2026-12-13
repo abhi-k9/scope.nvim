@@ -18,7 +18,7 @@ This starts Neovim with the local checkout and your personal configuration disab
 Start in [init.lua](lua/scope/init.lua), where `setup()` connects Neovim events to the handlers in [core.lua](lua/scope/core.lua).
 
 1. **While editing**, the active tab's list lives in Neovim's `buflisted` flags. Opening a buffer from an inactive tab by number can add it to the active tab too. Both tabs then refer to the same buffer ID and its edits.
-2. **On `TabLeave`**, Scope collects the listed IDs into `core.cache[tab_handle]` before unlisting them. Changing tabs can leave a file hidden and still loaded. Closing or wiping that file later can invalidate an ID in an inactive snapshot.
+2. **On `TabLeave`**, Scope collects the listed IDs into `core.cache[tab_handle]` before unlisting them. Changing tabs can leave a file hidden and still loaded. A native `:bdelete` fires `BufDelete` while the ID is still listed. Scope's visibility changes fire it after unlisting. Wiping an already unlisted file can skip that event, so `BufWipeout` removes the stale ID.
 3. **On `TabEnter`**, Scope relists the valid buffers in the destination's snapshot. To inspect the live active list, use `require("scope.utils").get_valid_buffers()`. To update its cache entry without firing the tab hooks, use `core.revalidate()`.
 
 Tab handles remain stable across `:tabmove`. The number a user sees in `:tabs` can change. Commands resolve display numbers to handles, while session files store groups in display order so they can be restored into a new process. A buffer can belong to multiple groups.
@@ -36,6 +36,8 @@ Native sessions run `:doautoall SessionLoadPre`, assign globals, rebuild windows
 
 In `session.lua`, validate every group before resolving filenames. `bufadd()` can trigger `BufNew`, and changing `buflisted` can trigger `BufDelete` or `BufAdd`. Those callbacks can move tabs or restore another session synchronously. Check cache identity and tab ownership before continuing. Keep the test that restores a literal filename into fresh handles when changing this code.
 
+A nested restore can finish during a tab switch. Publishing a new cache cancels older loops and deferred repairs. The remaining `BufEnter` still belongs to the old switch and must respect the new ownership. A real `BufLeave` ends this protection so a later visit can share the same file. A session capture during relisting reads live flags without overwriting the pending group.
+
 The host supplies pure filters. Keep terminal URI, project and filetype policies outside Scope. A restore indexes exact live names once, falls back to literal `bufadd()` on misses and checks ownership after callbacks. If a tab reorder interrupts a transfer, rescue unowned edits without rolling back a newer restore.
 
 The supported integration functions are listed in `:help scope-lua-api`. The cache, event handlers, and picker helpers are internal implementation details.
@@ -48,6 +50,7 @@ The supported integration functions are listed in `:help scope-lua-api`. The cac
 | Tab membership, moving a window, or `:ScopeMoveBuf` | [core.lua](lua/scope/core.lua) | `tests/cache_spec.lua`, `tests/new_tab_spec.lua`, `tests/move_buffer_spec.lua` |
 | Closing a buffer or recovering from `:bdelete` | [core.lua](lua/scope/core.lua) | `tests/close_buffer_spec.lua`, `tests/shared_buffer_spec.lua` |
 | Session JSON, literal filenames, or Resession's payload | [session.lua](lua/scope/session.lua), [utils.lua](lua/scope/utils.lua), [Resession extension](lua/resession/extensions/scope.lua) | `tests/session_spec.lua` covers Scope's save and restore API |
+| Nested events, interrupted restores and callback registration | [Core](lua/scope/core.lua), [Session](lua/scope/session.lua) | `tests/ownership_spec.lua` |
 | Public membership and reconciliation | [Membership](lua/scope/membership.lua), [API exports](lua/scope/init.lua) | `tests/membership_spec.lua`, `tests/restore_policy_spec.lua` |
 | Interactive and text reports | [Overview](lua/scope/overview.lua), [Picker data](lua/scope/picker.lua) | `tests/overview_spec.lua` |
 | Cross-tab picking, filtering, or selection | [Picker data](lua/scope/picker.lua), [Telescope extension](lua/telescope/_extensions/scope.lua) | `tests/telescope_spec.lua` |
@@ -75,6 +78,12 @@ The README contains the user walkthrough. Neovim's command, option, and session 
 
 
 ## Benchmark the same workload across revisions
+
+For 100 restore, switch and close cycles with 1,000 buffers, run
+`nvim --headless -u NONE -n -i NONE -l scripts/stress.lua`.
+The [stress test guide](scripts/stress.md) explains the paired timing,
+visibility, memory and stale-ID checks and records results for both supported
+release lines.
 
 From the checkout under test, point the command at the same copy of
 [scripts/benchmark.lua](scripts/benchmark.lua) for both revisions. Run with
