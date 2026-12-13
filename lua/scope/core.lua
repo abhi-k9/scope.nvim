@@ -180,11 +180,21 @@ function M.unlist_except(group, current, listed)
         retained[buf] = true
     end
     local changed = false
-    for _, buf in ipairs(listed or utils.get_valid_buffers()) do
+    listed = listed or utils.get_valid_buffers()
+    for _, buf in ipairs(listed) do
         if not retained[buf] and vim.fn.buflisted(buf) == 1 then
             set_listed(buf, false)
             changed = true
             if not current() then
+                return false
+            end
+        end
+    end
+    -- A callback can :bdelete a different, retained file. That leaves its
+    -- ID and name intact, so name validation alone would resurrect it.
+    if changed then
+        for _, buf in ipairs(listed) do
+            if retained[buf] and vim.fn.buflisted(buf) == 0 then
                 return false
             end
         end
