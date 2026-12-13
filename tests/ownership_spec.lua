@@ -257,4 +257,65 @@ describe("membership during callback reentry", function()
         assert.is_true(api.nvim_buf_is_valid(buf))
         assert.is_false(vim.bo[buf].buflisted)
     end)
+
+    it("rescues a file edited by BufNew when the host cancels during resolution", function()
+        local name = utils.temp_file("draft.txt")
+        local other = utils.temp_file("unresolved.txt")
+        local allowed, edited = true, nil
+        once("BufNew", nil, function(event)
+            edited = event.buf
+            vim.fn.bufload(edited)
+            api.nvim_buf_set_lines(edited, 0, -1, false, { "keep my edit" })
+            allowed = false
+        end)
+        local state = vim.json.encode({ cache = { { name, other } } })
+        assert.is_false(session.deserialize_state(state, {
+            guard = function()
+                return allowed
+            end,
+        }))
+        assert.equals(-1, vim.fn.bufnr(other))
+        assert.is_true(vim.bo[edited].modified)
+        assert.same({ "keep my edit" }, api.nvim_buf_get_lines(edited, 0, -1, false))
+        assert.is_true(vim.tbl_contains(scope.buffers(), edited))
+    end)
+
+    it("leaves a callback's edit with its newer inactive owner", function()
+        local owner = api.nvim_get_current_tabpage()
+        vim.cmd.tabnew()
+        local name = utils.temp_file("nested-draft.txt")
+        local edited
+        once("BufNew", nil, function(event)
+            edited = event.buf
+            vim.fn.bufload(edited)
+            api.nvim_buf_set_lines(edited, 0, -1, false, { "newer edit" })
+            assert.is_true(restore({ { name }, {} }))
+        end)
+        assert.is_false(restore({ {}, { name } }))
+        assert.same({ edited }, scope.buffers(owner))
+        assert.is_false(vim.bo[edited].buflisted)
+        assert.is_true(vim.bo[edited].modified)
+        assert.same({ "newer edit" }, api.nvim_buf_get_lines(edited, 0, -1, false))
+    end)
+
+    it("reuses an unloaded file on retry after cancellation", function()
+        local name = utils.temp_file("retry 100%.txt")
+        local allowed, pending = true, nil
+        once("BufNew", nil, function(event)
+            pending, allowed = event.buf, false
+        end)
+        local state = vim.json.encode({ cache = { { name } } })
+        assert.is_false(session.deserialize_state(state, {
+            guard = function()
+                return allowed
+            end,
+        }))
+        -- Another plugin may hold this ID. Retrying must not need a wipe.
+        assert.is_false(api.nvim_buf_is_loaded(pending))
+        assert.is_false(vim.bo[pending].buflisted)
+        local count = #api.nvim_list_bufs()
+        assert.is_true(session.deserialize_state(state))
+        assert.same({ pending }, scope.buffers())
+        assert.equals(count, #api.nvim_list_bufs())
+    end)
 end)

@@ -48,23 +48,21 @@ function M.deserialize_state(state, opts)
         buffers = nil
         return current()
     end, opts.filter, buffers)
-    local cache = {}
-    for i, tab in ipairs(tabs) do
-        cache[tab] = resolve(saved.cache[i] or {})
-        if not cache[tab] then
+    -- BufNew can edit a file before resolution finishes. BufDelete can
+    -- interrupt a transfer after unlisting a draft. Protect both stages
+    -- so either kind of interruption can rescue otherwise unowned edits.
+    local previous, cache = core.cache, {}
+    local function apply()
+        for i, tab in ipairs(tabs) do
+            cache[tab] = resolve(saved.cache[i] or {})
+            if not cache[tab] then
+                return false
+            end
+        end
+        if not current() or not intact() then
             return false
         end
-    end
-    if not current() or not intact() then
-        return false
-    end
-    preserve_edits(cache)
-
-    -- A layout change during BufDelete can interrupt a transfer after
-    -- unlisting an edit but before publishing its destination. Only rescue
-    -- orphans, never replay an obsolete snapshot over a newer restore.
-    local previous = core.cache
-    local function apply()
+        preserve_edits(cache)
         local valid, changed = core.unlist_except(cache[active], current, utils.get_valid_buffers(buffers))
         if not valid or not intact(changed) then
             return false
@@ -76,6 +74,7 @@ function M.deserialize_state(state, opts)
         return current()
     end
     local ok, applied = pcall(apply)
+    -- A newer restore owns its own recovery. Never replay the old groups.
     if (not ok or not applied) and (core.cache == previous or core.cache == cache) then
         core.recover_edits()
     end

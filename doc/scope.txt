@@ -119,8 +119,10 @@ restore. If a callback starts a new restore during a tab switch, the final
 share the file between tabs.
 
 Invalid JSON, malformed groups and filenames containing NUL raise an error
-before Scope creates buffers. A later error or cancellation can leave newly
-created buffers in Neovim. Retained files stay listed throughout a restore,
+before Scope creates buffers. If a callback edits a file during |BufNew|
+and the restore stops, Scope keeps otherwise unowned edits reachable.
+An unloaded file can remain unlisted after cancellation. A later restore
+can reuse its ID safely. Retained files stay listed throughout a restore,
 avoiding unnecessary |BufDelete| and |BufAdd| events.
 
 Session policies ~                                      *scope-session-policy*
