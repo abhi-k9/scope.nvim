@@ -80,16 +80,8 @@ function M.reconcile(include, guard)
     end
     core.publish(groups)
     current = core.guard(guard)
-    for i = first, #groups[active] do
-        local buf = groups[active][i]
-        if api.nvim_buf_is_valid(buf) and vim.fn.buflisted(buf) == 0 then
-            vim.bo[buf].buflisted = true
-            if not current() then
-                return false
-            end
-        end
-    end
-    return true
+    local _, applied = core.relist_buffers(groups[active], nil, current, first)
+    return applied
 end
 
 return M

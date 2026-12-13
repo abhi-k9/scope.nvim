@@ -179,17 +179,25 @@ end
 
 ---Relist surviving buffers from a snapshot and return the first one for recovery.
 ---A wiped buffer loses its ID, but :bdelete can leave a valid ID that must stay unlisted.
-local function relist_buffers(buffers, deleted_buf, guard)
+---@return integer? first
+---@return boolean applied
+function M.relist_buffers(buffers, deleted_buf, guard, start)
     local tab = vim.api.nvim_get_current_tabpage()
     local cache = M.cache
     local first
-    for _, buf in ipairs(buffers) do
-        if buf ~= deleted_buf and vim.api.nvim_buf_is_valid(buf) then
+    -- Iterate the original list. A nested :bdelete can replace the group
+    -- with a shorter copy while leaving the deleted ID valid. Only consult
+    -- that copy on the uncommon path. Deferred close recovery reads a
+    -- different, already closed tab's list and excludes its deleted ID.
+    for i = start or 1, #buffers do
+        local buf = buffers[i]
+        local retained = deleted_buf or cache[tab] == buffers or vim.tbl_contains(cache[tab] or {}, buf)
+        if retained and buf ~= deleted_buf and vim.api.nvim_buf_is_valid(buf) then
             if vim.fn.buflisted(buf) == 0 then
                 set_listed(buf, true)
                 -- BufAdd may have started another restore or switched tabs.
                 if M.cache ~= cache or vim.api.nvim_get_current_tabpage() ~= tab or (guard and not guard()) then
-                    return
+                    return nil, false
                 end
             end
             if not first and vim.fn.buflisted(buf) == 1 then
@@ -197,7 +205,7 @@ local function relist_buffers(buffers, deleted_buf, guard)
             end
         end
     end
-    return first
+    return first, true
 end
 
 ---@param hook? fun()
@@ -223,7 +231,7 @@ function M.on_tab_enter(event, guard)
         return
     end
     if cache[tab] then
-        relist_buffers(cache[tab], nil, guard)
+        M.relist_buffers(cache[tab], nil, guard)
     end
     if cache == M.cache and tab == vim.api.nvim_get_current_tabpage() and (not guard or guard()) then
         run_hook(config.hooks.post_tab_enter)
@@ -266,7 +274,7 @@ local function recover_after_delete(tab, shared_buf, buffers)
     then
         return
     end
-    local fallback = relist_buffers(buffers, shared_buf)
+    local fallback = M.relist_buffers(buffers, shared_buf)
     if fallback and vim.api.nvim_get_current_buf() == replacement and not vim.bo[replacement].modified then
         local cache = M.cache
         vim.api.nvim_set_current_buf(fallback)

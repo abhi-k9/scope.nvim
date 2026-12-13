@@ -86,10 +86,13 @@ end
 function M.serialize_state(last_tab, opts)
     opts = opts or {}
     local tabs = vim.api.nvim_list_tabpages()
-    core.revalidate()
+    -- A BufAdd hook can request a snapshot halfway through relisting.
+    -- Read live flags without replacing the group still being applied.
+    local active = vim.api.nvim_get_current_tabpage()
     local scope_cache = {}
     for i, tab in ipairs(tabs) do
-        scope_cache[i] = utils.get_buffer_names(core.cache[tab] or {}, opts.filter)
+        local group = tab == active and utils.get_valid_buffers() or core.cache[tab] or {}
+        scope_cache[i] = utils.get_buffer_names(group, opts.filter)
     end
     last_tab = last_tab or core.last_tab
     local state = {
