@@ -41,7 +41,13 @@ function M.deserialize_state(state, opts)
     if not current() then
         return false
     end
-    local resolve, intact = utils.resolver(current, opts.filter)
+    -- Reuse the editor's ID list only across pure lookups. A bufadd()
+    -- miss may create buffers or trigger a callback that wipes one.
+    local buffers = vim.api.nvim_list_bufs()
+    local resolve, intact = utils.resolver(function()
+        buffers = nil
+        return current()
+    end, opts.filter, buffers)
     local cache = {}
     for i, tab in ipairs(tabs) do
         cache[tab] = resolve(saved.cache[i] or {})
@@ -59,7 +65,7 @@ function M.deserialize_state(state, opts)
     -- orphans, never replay an obsolete snapshot over a newer restore.
     local previous = core.cache
     local function apply()
-        local valid, changed = core.unlist_except(cache[active], current)
+        local valid, changed = core.unlist_except(cache[active], current, utils.get_valid_buffers(buffers))
         if not valid or not intact(changed) then
             return false
         end

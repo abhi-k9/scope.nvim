@@ -3,10 +3,10 @@ local U = {}
 ---Return the live listed buffer IDs, including listed buffers with no window.
 ---TabLeave scans every buffer, so use the native buflisted() predicate for this hot path.
 ---@return integer[]
-function U.get_valid_buffers()
+function U.get_valid_buffers(buffers)
     local ids = {}
     local buflisted = vim.fn.buflisted
-    for _, buf in ipairs(vim.api.nvim_list_bufs()) do
+    for _, buf in ipairs(buffers or vim.api.nvim_list_bufs()) do
         if buflisted(buf) == 1 then
             ids[#ids + 1] = buf
         end
@@ -38,9 +38,9 @@ end
 -- Build an exact-name index once per restore. bufadd() searches the
 -- editor's buffer list for every call. Only misses need that search and
 -- Neovim's native path handling (case folding, separators, aliases, etc.).
-function U.resolver(current, include)
+function U.resolver(current, include, buffers)
     local by_name = {}
-    for _, buf in ipairs(vim.api.nvim_list_bufs()) do
+    for _, buf in ipairs(buffers or vim.api.nvim_list_bufs()) do
         by_name[vim.api.nvim_buf_get_name(buf)] = buf
     end
     local may_have_changed = false

@@ -23,14 +23,19 @@ function M.buffers(tab)
     return group
 end
 
+local function snapshot(buffers)
+    local groups = {}
+    local active = api.nvim_get_current_tabpage()
+    for _, tab in ipairs(api.nvim_list_tabpages()) do
+        groups[tab] = tab == active and utils.get_valid_buffers(buffers) or M.buffers(tab)
+    end
+    return groups
+end
+
 ---Capture all live tabs without changing visibility or calling tab hooks.
 ---@return table<integer, integer[]> groups Keyed by tabpage handle.
 function M.snapshot()
-    local groups = {}
-    for _, tab in ipairs(api.nvim_list_tabpages()) do
-        groups[tab] = M.buffers(tab)
-    end
-    return groups
+    return snapshot()
 end
 
 -- Index displayed buffers once, coalescing splits of the same file. Each
@@ -71,10 +76,11 @@ end
 ---@return boolean applied
 function M.reconcile(include, guard)
     local current = core.guard(guard)
-    local groups = M.snapshot()
+    local buffers = api.nvim_list_bufs()
+    local groups = snapshot(buffers)
     local active = api.nvim_get_current_tabpage()
     local first = #groups[active] + 1
-    M.repair(groups, api.nvim_list_bufs(), include)
+    M.repair(groups, buffers, include)
     if not current() then
         return false
     end

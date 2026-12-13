@@ -68,11 +68,26 @@ function M.guard(extra)
     local started = generation
     local tabs = vim.api.nvim_list_tabpages()
     return function()
-        return generation == started
-            and M.cache == cache
-            and vim.api.nvim_get_current_tabpage() == active
-            and (not extra or extra())
-            and vim.deep_equal(tabs, vim.api.nvim_list_tabpages())
+        if
+            generation ~= started
+            or M.cache ~= cache
+            or vim.api.nvim_get_current_tabpage() ~= active
+            or (extra and not extra())
+        then
+            return false
+        end
+        -- A tab can move without changing the current handle or count.
+        -- Compare flat handle arrays after each event, including :tabmove.
+        local live = vim.api.nvim_list_tabpages()
+        if #live ~= #tabs then
+            return false
+        end
+        for i, tab in ipairs(tabs) do
+            if live[i] ~= tab then
+                return false
+            end
+        end
+        return true
     end
 end
 
