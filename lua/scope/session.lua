@@ -8,6 +8,8 @@ local M = {}
 local function decode_state(state)
     local scope_state = vim.json.decode(state)
     assert(type(scope_state) == "table" and vim.islist(scope_state.cache), "Scope: expected a list of tabs")
+    local last = scope_state.last_tab
+    assert(last == nil or last == 0 or utils.valid_id(last), "Scope: expected a non-negative tab position")
     for _, names in ipairs(scope_state.cache) do
         utils.validate_buffer_names(names)
     end
@@ -63,15 +65,18 @@ function M.deserialize_state(state, opts)
             return false
         end
         preserve_edits(cache)
-        local valid, changed = core.unlist_except(cache[active], current, utils.get_valid_buffers(buffers))
+        local listed = utils.get_valid_buffers(buffers)
+        local valid, changed = core.unlist_except(cache[active], current, listed)
         if not valid or not intact(changed) then
             return false
         end
         core.publish(cache)
         core.last_tab = opts.reset_last_tab and 0 or tabs[saved.last_tab] or active
         current = core.guard(opts.guard)
-        core.on_tab_enter(nil, current)
-        return current()
+        -- If every listed buffer was retained and the counts match, there
+        -- is nothing to add unless a pre-enter hook changes the list.
+        local applied, relisted = core.enter(current, not changed and #listed == #cache[active])
+        return applied and current() and intact(relisted)
     end
     local ok, applied = pcall(apply)
     -- A newer restore owns its own recovery. Never replay the old groups.
@@ -90,15 +95,10 @@ end
 ---@return string state JSON with cache[i] holding filenames for tab i and last_tab holding a 1-based position.
 function M.serialize_state(last_tab, opts)
     opts = opts or {}
-    local tabs = vim.api.nvim_list_tabpages()
-    -- A BufAdd hook can request a snapshot halfway through relisting.
-    -- Read live flags without replacing the group still being applied.
-    local active = vim.api.nvim_get_current_tabpage()
     local scope_cache = {}
-    for i, tab in ipairs(tabs) do
-        local group = tab == active and utils.get_valid_buffers() or core.cache[tab] or {}
+    membership.each_group(function(group, _, i)
         scope_cache[i] = utils.get_buffer_names(group, opts.filter)
-    end
+    end)
     last_tab = last_tab or core.last_tab
     local state = {
         cache = scope_cache,

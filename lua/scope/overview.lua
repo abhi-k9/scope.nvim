@@ -8,25 +8,12 @@ local M = {}
 function M.print()
     local rows, groups = picker.rows()
     local tabs = api.nvim_list_tabpages()
-    local cached = 0
-    for _, tab in ipairs(tabs) do
-        if core.cache[tab] then
-            cached = cached + 1
-        end
-    end
-    local lines = {
-        cached == 0 and "Scope cache: empty" or ("Scope cache: present for %d of %d tabs"):format(cached, #tabs),
-        "+ modified   = shared   h hidden   :ScopeList! to navigate",
-    }
+    local lines = { "+ modified   = shared   h hidden   :ScopeList! to navigate" }
     local i = 1
     for number, tab in ipairs(tabs) do
         local count = #groups[tab]
         local current = tab == api.nvim_get_current_tabpage() and " (current)" or ""
-        local status = core.cache[tab] and "" or " (not cached)"
-        table.insert(
-            lines,
-            ("Tab %d%s%s - %d buffer%s"):format(number, current, status, count, count == 1 and "" or "s")
-        )
+        table.insert(lines, ("Tab %d%s - %d buffer%s"):format(number, current, count, count == 1 and "" or "s"))
         if count == 0 then
             table.insert(lines, "  No scoped buffers")
         end
@@ -36,7 +23,6 @@ function M.print()
             i = i + 1
         end
     end
-    core.revalidate()
     api.nvim_echo({ { table.concat(lines, "\n") } }, true, {})
 end
 
@@ -46,8 +32,12 @@ local function fit(text, width)
     if vim.fn.strdisplaywidth(text) <= width then
         return text
     end
-    local suffix = vim.fn.strcharpart(text, math.max(0, vim.fn.strchars(text) - width + 1))
-    while suffix ~= "" and vim.fn.strdisplaywidth(suffix) >= width do
+    local remaining = width - vim.fn.strdisplaywidth("…")
+    if remaining < 0 then
+        return ""
+    end
+    local suffix = vim.fn.strcharpart(text, math.max(0, vim.fn.strchars(text) - remaining))
+    while suffix ~= "" and vim.fn.strdisplaywidth(suffix) > remaining do
         suffix = vim.fn.strcharpart(suffix, 1)
     end
     return "…" .. suffix
@@ -68,6 +58,7 @@ local help = {
 
 function M.open()
     local source = api.nvim_get_current_tabpage()
+    local origin = api.nvim_get_current_win()
     local current = api.nvim_get_current_buf()
     local scratch = api.nvim_create_buf(false, true)
     vim.bo[scratch].bufhidden = "wipe"
@@ -98,7 +89,9 @@ function M.open()
             for n, tab in ipairs(api.nvim_list_tabpages()) do
                 if tab ~= selected.tab then
                     table.insert(rows, { tab = tab })
-                    local buf = api.nvim_win_get_buf(api.nvim_tabpage_get_win(tab))
+                    local target = tab == source and api.nvim_win_is_valid(origin) and origin
+                        or api.nvim_tabpage_get_win(tab)
+                    local buf = api.nvim_win_get_buf(target)
                     local name = api.nvim_buf_get_name(buf)
                     local prefix = ("Tab %d  "):format(n)
                     table.insert(

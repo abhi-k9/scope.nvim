@@ -4,7 +4,7 @@ describe("shared tab buffers", function()
     before_each(test_utils.setup)
     after_each(test_utils.teardown)
 
-    it("keeps the remaining buffer active after deleting a buffer shared by split tabs (#4)", function()
+    it("keeps the remaining buffer active after deleting a buffer shared by split tabs", function()
         vim.cmd.edit(test_utils.temp_file("retained.lua"))
         local retained_buf = vim.api.nvim_get_current_buf()
         vim.cmd.edit(test_utils.temp_file("shared.lua"))
@@ -80,5 +80,29 @@ describe("shared tab buffers", function()
         assert.equals(shared_buf, vim.api.nvim_get_current_buf())
         assert.equals(1, vim.fn.buflisted(shared_buf))
         assert.equals(0, vim.fn.buflisted(original_buf), "the closed tab's private buffer should stay unlisted")
+    end)
+
+    it("chooses a surviving fallback if a later BufAdd wipes the first one", function()
+        local api = vim.api
+        vim.cmd.edit(test_utils.temp_file("wiped.txt"))
+        local wiped = api.nvim_get_current_buf()
+        vim.cmd.edit(test_utils.temp_file("survivor.txt"))
+        local survivor = api.nvim_get_current_buf()
+        vim.cmd.edit(test_utils.temp_file("shared.txt"))
+        vim.cmd.split()
+        vim.cmd("wincmd T")
+        vim.cmd.bdelete()
+        api.nvim_create_autocmd("BufAdd", {
+            group = test_utils.group,
+            buffer = survivor,
+            once = true,
+            callback = function()
+                api.nvim_buf_delete(wiped, { force = true })
+            end,
+        })
+        assert.is_true(vim.wait(1000, function()
+            return api.nvim_get_current_buf() == survivor
+        end))
+        assert.same({ survivor }, require("scope").buffers())
     end)
 end)

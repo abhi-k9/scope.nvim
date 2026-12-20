@@ -20,8 +20,20 @@ local config = {
 ---Supplying hooks replaces the previous hook table. Omitted top-level options keep their values.
 ---@param overrides? scope.Config
 function config.setup(overrides)
-    for k, v in pairs(overrides or {}) do
-        config[k] = v
+    if overrides == nil then
+        return
+    end
+    vim.validate("options", overrides, "table")
+    vim.validate("restore_state", overrides.restore_state, "boolean", true)
+    vim.validate("hooks", overrides.hooks, "table", true)
+    if overrides.hooks then
+        for name, hook in pairs(overrides.hooks) do
+            vim.validate("hooks." .. name, hook, "function")
+        end
+        config.hooks = overrides.hooks
+    end
+    if overrides.restore_state ~= nil then
+        config.restore_state = overrides.restore_state
     end
 end
 

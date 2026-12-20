@@ -13,9 +13,8 @@ Scope supports Neovim 0.12.x and 0.13.x. The minimum version is 0.12.0.
 Commands ~
                                                                  *:ScopeList*
 :ScopeList              Show the file names and buffer numbers in each tab.
-                        On first use, "not cached" means Scope had no
-                        snapshot for that tab when the command started.
-                        The active tab's files come from its live list.
+                        The active tab comes from its live list. Printing
+                        the report leaves pending restores unchanged.
 
                                                                 *:ScopeList!*
 :ScopeList!             Open a floating overview with one row per owner.
@@ -34,7 +33,7 @@ A stale selection cannot act on a different layout. Refresh after tab changes.
 
                                                               *:ScopeMoveBuf*
 :ScopeMoveBuf [tab_nr]  Move the current listed buffer to an existing tab.
-                        Use the tab number shown by |:tabs|. Omit the number
+                        Use a positive number from |:tabs|. Omit the number
                         to choose it at a prompt. You stay in the source
                         tab. If this was its only listed buffer, both tabs
                         keep it so the source window can keep showing it.
@@ -51,6 +50,9 @@ A stale selection cannot act on a different layout. Refresh after tab changes.
                         To run this automatically on |SessionLoadPost|, set
                         restore_state = true in setup() (default false).
                         Choose one restore hook per session load.
+
+Only source trusted session files. Native sessions run commands and can
+include file paths and other global strings and numbers. Keep them private.
 
 Scope clears g:ScopeState on |SessionLoadPre| before Neovim reads the new
 session's globals. A file without a snapshot leaves Neovim's list in place.
@@ -71,11 +73,14 @@ deleted. Closing the last listed buffer of a tab also closes that tab.
 The helper ignores a buffer outside the active tab's list.
 
 When another listed buffer is available, every split showing the closed
-buffer switches away from it. Moving or detaching a shared buffer with
+buffer switches away from it. A window with 'winfixbuf' blocks replacement
+before Scope changes any split. Moving or detaching a shared buffer with
 'bufhidden' set to "wipe", "delete" or "unload" stops with a warning if
 hiding its final view would destroy it or unload edits. Closing an unshared
-buffer can wipe it normally. Native |:bdelete| removes all memberships.
-Closing a tab rescues otherwise unowned modified files and unnamed drafts.
+buffer can wipe it normally. Use |:bdelete| on a listed buffer to remove
+all memberships. Neovim can skip |BufDelete| for an already unlisted file.
+Use |:bwipeout| to remove it completely. Closing a tab rescues otherwise
+unowned modified files and unnamed drafts.
 
 Use `:tab sb` to share the current buffer and `:tab sb 3` to share buffer 3.
 Moving a window with |CTRL-W_T| keeps the file in the original tab if
@@ -88,7 +93,8 @@ Load the extension after setting up Telescope. >lua
 Use :Telescope scope buffers to list buffers across tabs. Press <CR> to
 visit a tab that owns the selection. The picker prefers the current tab,
 then the first owning tab in display order. Press CTRL-W to open the
-selection in the current window and include it in this tab.
+selection in the current window and include it in this tab. Reopen the
+picker if the tabs or session change while the prompt is open.
 
 Use cwd_only=true to restrict results to the current working directory and
 its descendants. show_all_buffers=false filters out unloaded buffers.
@@ -118,9 +124,10 @@ restore. If a callback starts a new restore during a tab switch, the final
 |BufEnter| respects the new ownership. An explicit visit later can still
 share the file between tabs.
 
-Invalid JSON, malformed groups and filenames containing NUL raise an error
-before Scope creates buffers. If a callback edits a file during |BufNew|
-and the restore stops, Scope keeps otherwise unowned edits reachable.
+Invalid JSON, malformed groups, invalid tab positions and filenames
+containing NUL raise an error before Scope creates buffers. If a callback
+edits a file during |BufNew| and the restore stops, Scope keeps otherwise
+unowned edits reachable.
 An unloaded file can remain unlisted after cancellation. A later restore
 can reuse its ID safely. Retained files stay listed throughout a restore,
 avoiding unnecessary |BufDelete| and |BufAdd| events.
@@ -144,8 +151,13 @@ ordinary named buffers and ignore terminal entries from older maps, use >lua
 <
 Both options tables accept reset_last_tab=true to write or restore zero
 instead of tracking the previously active tab. The session JSON remains
-{cache = list of filename lists, last_tab = position}. Omit the options to
-use the existing save and restore behavior.
+{cache = list of filename lists, last_tab = position}. Positions start at
+one. The optional last_tab must be a non-negative integer. An absent or
+unavailable position falls back to the current tab on restore.
+
+For full-editor Resession saves, enable the scope extension. Its saved
+paths follow Resession's buf_filter. To include inactive tabs, use a pure
+filter accepting the desired named files even when unlisted.
 
 deserialize_state() also accepts guard, a function returning true while the
 manager still owns this restore. Return false to stop after a callback.
@@ -211,6 +223,8 @@ unlisted. On enter, the pre-hook runs before relisting and the post-hook
 runs after. A restore also runs the enter hooks, even if the list already
 matches. A newer restore can interrupt the pair. Saving runs no tab hooks.
 The close hooks finish before any deferred recovery after |:bdelete|.
-Supplying hooks to setup() replaces the previous hook table.
+A failing hook raises a warning and the tab handler continues. Supplying
+hooks to setup() replaces the previous hook table. Omitted options keep
+their current values.
 
 vim:tw=78:ts=8:noet:ft=help:norl:

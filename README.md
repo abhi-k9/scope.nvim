@@ -8,7 +8,7 @@ This is the maintained fork of [tiagovla/scope.nvim](https://github.com/tiagovla
 
 ## Installation
 
-Scope supports Neovim **0.12.x and 0.13.x**. The minimum version is 0.12.0.
+Scope supports **Neovim 0.12.x and 0.13.x**. The built-in overview works without other plugins.
 
 With lazy.nvim, load Scope at startup so it sees the first tab change.
 
@@ -39,7 +39,7 @@ Use `:tab sb 3` to share buffer 3 by number, or `:tab split other.lua` to start 
 
 ## Find a file across tabs
 
-Run `:ScopeList!` to open a keyboard overview. Each row starts with a tab number, status flags and a buffer ID. The right side shows the path, keeping the filename visible on a narrow screen. Use `:ScopeList` for full paths in a text report.
+Run `:ScopeList!` to open the keyboard overview. Each row starts with a tab number, status flags and a buffer ID. The right side shows the path, keeping the filename visible on a narrow screen. Use `:ScopeList` for full paths in a text report.
 
 ```text
 *1 + h [3] ~/src/server/index.lua
@@ -57,7 +57,7 @@ Run `:ScopeList!` to open a keyboard overview. Each row starts with a tab number
 | `?` / `r` | Toggle help or refresh the list. |
 | Esc / `q` | Back out of a choice or close the overview. |
 
-Moving the last listed buffer shares it so the source stays usable. Moving from another tab takes you to that source tab. To bind the overview without a picker plugin, add the following after setup.
+Moving from another tab takes you to that source tab. To bind the overview without a picker plugin, add the following after setup.
 
 ```lua
 vim.keymap.set("n", "<leader>bo", "<cmd>ScopeList!<cr>", { desc = "Tab and buffer overview" })
@@ -83,9 +83,9 @@ end, { desc = "Close scoped buffer" })
 
 The helper accepts `buf` (default current buffer), `ask` (default false), and `force` (default false). It removes a shared buffer from this tab and deletes a buffer owned only by this tab. Closing the last listed buffer closes the tab. On the final tab, Neovim's usual unsaved-change checks apply unless you pass `force = true`.
 
-When another listed buffer is available, moving or closing a file replaces it in every split that shows it in the source tab. Other tabs keep their views and edits. If hiding the last view would unload, delete or wipe a buffer during a move or shared close, Scope warns and keeps it open. For command and option details, see `:help scope.nvim`.
+When another listed buffer is available, moving or closing a file replaces it in every split that shows it in the source tab. Other tabs keep their views and edits. Scope refuses to replace a split locked by `winfixbuf` or hide the last view if a move or shared close would unload, delete or wipe the buffer. For command and option details, see `:help scope.nvim`.
 
-An explicit `:bdelete` removes the buffer from all groups. Closing a tab keeps otherwise unowned, modified file buffers and unnamed drafts reachable in the surviving tab. Save your edits before quitting. A session stores filenames only.
+Use `:bdelete` on a listed buffer to remove it from all groups. Use `:bwipeout` to remove an already unlisted buffer completely. Closing a tab keeps otherwise unowned, modified file buffers and unnamed drafts reachable in the surviving tab. Save your edits before quitting. A session stores filenames only.
 
 ## Lua integrations
 
@@ -117,7 +117,7 @@ require("scope").setup({
 })
 ```
 
-Scope calls `pre_tab_leave` before collecting the outgoing list and `post_tab_leave` after unlisting it. In the destination, `pre_tab_enter` and `post_tab_enter` surround relisting. The close hooks `pre_tab_close` and `post_tab_close` surround cache cleanup during `TabClosed`. See `:help scope-hooks` for session and deletion behavior.
+Scope calls `pre_tab_leave` before collecting the outgoing list and `post_tab_leave` after unlisting it. In the destination, `pre_tab_enter` and `post_tab_enter` surround relisting. The close hooks `pre_tab_close` and `post_tab_close` surround cache cleanup during `TabClosed`. If a hook fails, Scope warns and continues the tab change. See `:help scope-hooks` for session and deletion behavior.
 
 ## Telescope
 
@@ -135,13 +135,15 @@ Press **Enter** to open the selected buffer in a tab that owns it. If the curren
 
 Scope remembers which named buffers belong to each tab, including files hidden behind another buffer. Neovim or your session manager recreates the tab layout. Write edited files before quitting if you want their contents on disk.
 
-Add these session options to your configuration. `globals` lets `:mksession` write Scope's snapshot, and appending keeps your other session options.
+**Keep session files private and source only sessions you trust.** Native sessions contain executable commands. The `globals` option saves `g:ScopeState` with buffer paths and can also save other global strings and numbers.
+
+Append the following options to keep your existing session settings.
 
 ```lua
 vim.opt.sessionoptions:append({ "buffers", "tabpages", "globals" })
 ```
 
-1. Run `:ScopeSaveState`, then `:mksession! Session.vim`.
+1. Run `:ScopeSaveState`, then `:mksession Session.vim`. Use `:mksession!` only to overwrite a saved session.
 2. In the next Neovim instance, load Scope, run `:source Session.vim`, then `:ScopeLoadState`.
 
 To automate the last step, set `restore_state = true` in Scope's setup options. Scope applies the saved groups once per native session load. It clears the previous snapshot on `SessionLoadPre` so a session without metadata can use Neovim's own list.
@@ -153,20 +155,11 @@ If your session manager handles restoration, leave `restore_state` at its defaul
 | auto-session | `pre_save_cmds = { "ScopeSaveState" }`, `post_restore_cmds = { "ScopeLoadState" }` |
 | nvim-possession | `save_hook = function() vim.cmd.ScopeSaveState() end`, `post_hook = function() vim.cmd.ScopeLoadState() end` |
 
-nvim-possession's `update()` calls `save_hook`, but `new()` bypasses it. On Neovim 0.13, `new()` can also fail with `invalid key to 'next'`. To create a session on either supported version, save it directly in the manager's session directory. Adjust the example if you changed `sessions.sessions_path`. [nvim-possession implementation](https://github.com/gennaro-tedesco/nvim-possession/blob/559940aa77f7b78e6c2df49f4bb5233bb60f5df3/lua/nvim-possession/init.lua#L32-L64)
-
-```lua
-local sessions = vim.fn.stdpath("data") .. "/sessions/"
-vim.fn.mkdir(sessions, "p")
-vim.cmd.ScopeSaveState()
-vim.cmd.mksession({ args = { sessions .. "work.vim" } })
-```
-
-Run this once with your tabs open. Load `work.vim` from the manager's session list to make it the current session for future updates. See `:help scope-session-api` for custom managers that store session data separately.
+nvim-possession calls `save_hook` on `update()`. Run `:ScopeSaveState` immediately before `require("nvim-possession").new()` for the first save. See `:help scope-session-api` for managers that store metadata separately.
 
 ### Resession.nvim
 
-Enable the Scope extension in Resession for full-editor sessions. Its default buffer filter skips unlisted files, including files scoped to an inactive tab. This filter includes named files and help buffers in every tab.
+Enable the Scope extension for full-editor sessions. Scope uses Resession's `buf_filter` when saving its own paths. The default filter skips unlisted files, including files scoped to inactive tabs. Use a filter like this one to keep named files and help buffers across tabs. Add any project-specific exclusions here.
 
 ```lua
 require("resession").setup({
@@ -185,7 +178,7 @@ require("resession").setup({
 | --- | --- |
 | A bufferline shows files from other tabs | Compare `:ls` with `:ls!`. Configure the bufferline to show listed buffers and refresh it in `post_tab_enter` if needed. |
 | A file explorer shows the same tree in every tab | Scope tracks buffer membership. The explorer owns its tree, root directory, and windows. Check its per-tab settings and use `:tcd` for a tab-local directory. |
-| A restored tab is missing files | Check `:set sessionoptions?` for `globals` and `tabpages`. Verify that the session file contains `ScopeState` and that the manager restores tabs in their saved order. |
+| A restored tab is missing files | Check `:set sessionoptions?` for `buffers`, `globals` and `tabpages`. Verify that the session file contains `ScopeState` and that the manager restores tabs in their saved order. |
 | A custom session hook sees `deserialize_state()` return `false` | Skip the remaining work for that restore. Another restore, a tab change or a file renamed or deleted during a callback can interrupt it. See `:help scope-session-api`. |
 | A restore callback runs twice | Choose one restore path. Use either Scope's automatic restore or the manager's post-load hook. Normal tab switches while rebuilding windows also run tab hooks. |
 

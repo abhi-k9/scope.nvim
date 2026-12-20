@@ -115,4 +115,18 @@ describe("close_buffer", function()
         assert.equals(1, vim.fn.buflisted(shared))
         assert.same({ "shared edit" }, vim.api.nvim_buf_get_lines(shared, 0, -1, false))
     end)
+
+    it("rejects malformed close options before changing windows or discarding edits", function()
+        vim.cmd.edit(test_utils.temp_file("retain.txt"))
+        vim.cmd.edit(test_utils.temp_file("modified.txt"))
+        local buf = vim.api.nvim_get_current_buf()
+        vim.api.nvim_buf_set_lines(buf, 0, -1, false, { "draft" })
+        for _, opts in ipairs({ { force = "false" }, { ask = 1 }, { buf = false } }) do
+            assert.has_error(function()
+                require("scope.core").close_buffer(opts)
+            end)
+            assert.equals(buf, vim.api.nvim_get_current_buf())
+            assert.is_true(vim.bo[buf].modified)
+        end
+    end)
 end)

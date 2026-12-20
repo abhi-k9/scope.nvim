@@ -95,4 +95,37 @@ describe("ScopeList overview", function()
         press("<CR>")
         assert.is_false(vim.tbl_contains(scope.buffers(local_tab), original))
     end)
+
+    it("shows the real destination file when choosing the tab under the overview", function()
+        vim.cmd.edit(utils.temp_file("remote.txt"))
+        vim.cmd.tabnew(utils.temp_file("local.txt"))
+        vim.cmd("ScopeList!")
+        api.nvim_win_set_cursor(0, { 1, 0 })
+        press("c")
+        local line = vim.fn.getline(1)
+        press("q")
+        assert.is_truthy(line:find("local.txt", 1, true))
+    end)
+
+    it("keeps the invoking buffer when the window refuses to switch", function()
+        vim.cmd.edit(utils.temp_file("other.txt"))
+        local other = api.nvim_get_current_buf()
+        vim.cmd.edit(utils.temp_file("locked.txt"))
+        local current = api.nvim_get_current_buf()
+        local visit = require("scope.picker").visit
+        vim.wo.winfixbuf = true
+        local ok, visited = pcall(visit, other, api.nvim_get_current_tabpage())
+        vim.wo.winfixbuf = false
+        assert.is_true(ok, tostring(visited))
+        assert.is_false(visited)
+        assert.equals(current, api.nvim_get_current_buf())
+        local hidden = vim.o.hidden
+        vim.o.hidden = false
+        api.nvim_buf_set_lines(current, 0, -1, false, { "draft" })
+        ok, visited = pcall(visit, other)
+        vim.o.hidden = hidden
+        assert.is_true(ok, tostring(visited))
+        assert.is_false(visited)
+        assert.same({ "draft" }, api.nvim_buf_get_lines(current, 0, -1, false))
+    end)
 end)

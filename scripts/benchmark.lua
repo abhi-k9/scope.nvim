@@ -22,9 +22,9 @@ local function median(fn, iterations)
     return timings[6]
 end
 
-local total = assert(tonumber(arg[1]), "pass the buffer count (multiple of ten)")
+local total = tonumber(arg[1])
+assert(total and total > 0 and total % 10 == 0, "pass a positive buffer count divisible by ten")
 local dir = vim.fn.tempname()
-vim.fn.mkdir(dir, "p")
 local tabs, ids = {}, {}
 for i = 1, 10 do
     if i > 1 then
@@ -58,4 +58,3 @@ local restore = median(function()
 end, 1)
 verify()
 print(("%d  %.4f  %.4f  %.4f  %.4f"):format(total, switch, lookup, capture, restore))
-vim.fn.delete(dir, "d")
