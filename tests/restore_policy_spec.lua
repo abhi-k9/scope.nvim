@@ -165,4 +165,13 @@ describe("restore policy", function()
             assert.is_false(api.nvim_buf_is_loaded(ids[1]))
         end)
     end
+
+    it("skips reconciliation predicates if the manager has already cancelled", function()
+        api.nvim_create_buf(false, false)
+        assert.is_false(scope.reconcile(function()
+            error("cancelled candidate")
+        end, function()
+            return false
+        end))
+    end)
 end)

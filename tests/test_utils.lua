@@ -49,6 +49,7 @@ function M.reset_nvim_session()
         end
     end
     local core = require("scope.core")
+    core.invalidate()
     core.cache = {}
     core.last_tab = 0
     vim.g.ScopeState = nil

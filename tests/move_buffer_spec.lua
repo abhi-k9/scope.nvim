@@ -76,4 +76,22 @@ describe("ScopeMoveBuf", function()
         assert.equals(0, vim.fn.buflisted(retained))
         test_utils.assert_cache(target, { other, file }, "target")
     end)
+
+    it("checks all locked splits before changing any of them", function()
+        local target = vim.api.nvim_get_current_tabpage()
+        vim.cmd.tabnew(test_utils.temp_file("keep.lua"))
+        vim.cmd.edit(test_utils.temp_file("locked.lua"))
+        local buf = vim.api.nvim_get_current_buf()
+        vim.cmd.vsplit()
+        local views = vim.fn.win_findbuf(buf)
+        vim.wo[views[2]].winfixbuf = true
+        local ok, moved = pcall(require("scope").move, buf, target)
+        vim.wo[views[2]].winfixbuf = false
+        assert.is_true(ok, tostring(moved))
+        assert.is_false(moved)
+        for _, win in ipairs(views) do
+            assert.equals(buf, vim.api.nvim_win_get_buf(win))
+        end
+        assert.is_true(vim.bo[buf].buflisted)
+    end)
 end)

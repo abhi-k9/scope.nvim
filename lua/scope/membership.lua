@@ -4,31 +4,44 @@ local core = require("scope.core")
 local utils = require("scope.utils")
 local M = {}
 
+local function live_copy(group)
+    local copy = {}
+    for _, buf in ipairs(group) do
+        if api.nvim_buf_is_valid(buf) then
+            copy[#copy + 1] = buf
+        end
+    end
+    return copy
+end
+
 ---Return a detached list. The active tab's live list can change between events.
 ---@param tab? integer Current tab if omitted or zero.
 ---@return integer[]
 function M.buffers(tab)
-    local active = api.nvim_get_current_tabpage()
-    if not tab or tab == 0 or tab == active then
+    if tab == nil or tab == 0 or tab == api.nvim_get_current_tabpage() then
         return utils.get_valid_buffers()
     end
-    local group = {}
-    if api.nvim_tabpage_is_valid(tab) then
-        for _, buf in ipairs(core.cache[tab] or {}) do
-            if api.nvim_buf_is_valid(buf) then
-                group[#group + 1] = buf
-            end
-        end
+    if utils.valid_id(tab) and api.nvim_tabpage_is_valid(tab) then
+        return live_copy(core.cache[tab] or {})
     end
-    return group
+    return {}
+end
+
+-- Internal read-only traversal. A report or capture may run during a
+-- BufAdd callback, while the active tab's cached group is still pending.
+function M.each_group(visit, buffers)
+    local active = api.nvim_get_current_tabpage()
+    for i, tab in ipairs(api.nvim_list_tabpages()) do
+        local group = tab == active and utils.get_valid_buffers(buffers) or core.cache[tab] or {}
+        visit(group, tab, i, tab == active)
+    end
 end
 
 local function snapshot(buffers)
     local groups = {}
-    local active = api.nvim_get_current_tabpage()
-    for _, tab in ipairs(api.nvim_list_tabpages()) do
-        groups[tab] = tab == active and utils.get_valid_buffers(buffers) or M.buffers(tab)
-    end
+    M.each_group(function(group, tab, _, active)
+        groups[tab] = active and group or live_copy(group)
+    end, buffers)
     return groups
 end
 
@@ -76,6 +89,9 @@ end
 ---@return boolean applied
 function M.reconcile(include, guard)
     local current = core.guard(guard)
+    if not current() then
+        return false
+    end
     local buffers = api.nvim_list_bufs()
     local groups = snapshot(buffers)
     local active = api.nvim_get_current_tabpage()
@@ -86,7 +102,7 @@ function M.reconcile(include, guard)
     end
     core.publish(groups)
     current = core.guard(guard)
-    local _, applied = core.relist_buffers(groups[active], nil, current, first)
+    local applied = core.relist_buffers(groups[active], current, first)
     return applied
 end
 

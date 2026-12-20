@@ -1,6 +1,6 @@
 -- Build the picker model separately from Telescope's prompt and mappings.
-local scope_core = require("scope.core")
 local membership = require("scope.membership")
+local utils = require("scope.utils")
 local api = vim.api
 local M = {}
 
@@ -12,31 +12,35 @@ local function comparable_path(path)
 end
 
 function M.owners()
-    local current_tab = api.nvim_get_current_tabpage()
-    local listed = membership.buffers(current_tab)
-    -- Shared buffers get one picker row. Prefer the current tab, then the first owner in display order.
     local owner = {}
-    for _, tab in ipairs(vim.api.nvim_list_tabpages()) do
-        for _, buf in ipairs(tab == current_tab and listed or scope_core.cache[tab] or {}) do
-            if tab == current_tab or not owner[buf] then
+    -- Prefer the current tab, then the first owner in display order.
+    membership.each_group(function(group, tab, _, active)
+        for _, buf in ipairs(group) do
+            if active or not owner[buf] then
                 owner[buf] = tab
             end
         end
-    end
+    end)
     return owner
 end
 
 -- Both pickers close their UI first. Recheck ownership after prompt
 -- teardown and again after TabEnter (both can run arbitrary callbacks).
 function M.owns(tab, buf)
-    return api.nvim_buf_is_valid(buf) and vim.tbl_contains(membership.buffers(tab), buf)
+    if not utils.valid_id(buf) or not api.nvim_buf_is_valid(buf) then
+        return false
+    end
+    if tab == api.nvim_get_current_tabpage() then
+        return vim.fn.buflisted(buf) == 1
+    end
+    return vim.tbl_contains(membership.buffers(tab), buf)
 end
 
-function M.visit(buf, tab)
-    if tab then
-        if not M.owns(tab, buf) then
-            return false
-        end
+function M.visit(buf, tab, share)
+    if tab and not M.owns(tab, buf) then
+        return false
+    end
+    if tab and not share then
         api.nvim_set_current_tabpage(tab)
         if tab ~= api.nvim_get_current_tabpage() or not M.owns(tab, buf) then
             return false
@@ -51,13 +55,17 @@ function M.visit(buf, tab)
     if not api.nvim_buf_is_valid(buf) then
         return false
     end
-    local policy = vim.bo.bufhidden
-    if vim.bo.modified and (policy == "wipe" or policy == "delete" or policy == "unload") then
+    if vim.bo.modified and utils.destructive_hide(vim.bo.bufhidden) then
         vim.notify("Scope: save the current buffer before leaving it", vim.log.levels.WARN)
         return false
     end
-    api.nvim_set_current_buf(buf)
-    return true
+    -- A fixed window, 'nohidden' or a plugin can refuse the switch.
+    local ok, err = pcall(api.nvim_set_current_buf, buf)
+    if not ok then
+        vim.notify("Scope: " .. tostring(err), vim.log.levels.WARN)
+        return false
+    end
+    return api.nvim_get_current_buf() == buf
 end
 
 -- One row per owner for the native overview. Full paths distinguish duplicate

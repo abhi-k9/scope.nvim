@@ -1,17 +1,19 @@
 local session = require("scope.session")
-
 local M = {}
 
----Resession stores this extension payload alongside its layout. Native sessions use g:ScopeState.
+---Use the same filter as the host so excluded paths stay out of its extension payload.
 ---@return {state: string}
-M.on_save = function()
-    return { state = session.serialize_state() }
+function M.on_save()
+    local filter = require("resession.config").buf_filter
+    return { state = session.serialize_state(nil, { filter = filter }) }
 end
 
----Resession calls this after rebuilding the tabs, so saved positions can resolve to new handles.
 ---@param data {state: string}
-M.on_load = function(data)
-    session.deserialize_state(data.state)
+function M.on_post_load(data)
+    return session.deserialize_state(data.state)
 end
+
+-- Older Resession releases invoke on_load after rebuilding the layout.
+M.on_load = M.on_post_load
 
 return M

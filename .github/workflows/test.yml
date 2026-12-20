@@ -16,39 +16,74 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
-        version: [v0.12.6, v0.13.0]
         include:
           - os: ubuntu-latest
             version: v0.12.0
+            sha256: 160b69125defb16e60b283b69be112fd4850d67ac8f9a752328c20ad43ec34af
+          - os: ubuntu-latest
+            version: v0.12.7
+            sha256: bb488a65a18b75c4bf35f128ac91b962eab845ba0e89685f33609b70f6090a12
+          - os: ubuntu-latest
+            version: v0.13.0
+            sha256: c5729f72f4e1928b5a986237f6b9e0751471724734389c3d6110dab857a805a0
+          - os: macos-latest
+            version: v0.12.7
+            sha256: 465d836c7a5bf950f026c4f2debc4764f5699a26e56f431da098bcbbfeab2c70
+          - os: macos-latest
+            version: v0.13.0
+            sha256: e7370c530d093f0e3091fb49a0251f541bfa2dcadc09f39acc78521e0f011c47
+          - os: windows-latest
+            version: v0.12.7
+            sha256: c487a2c4fbbe633b62e2c981dbd775c1fd01e11312043d15ca613532565e54ab
+          - os: windows-latest
+            version: v0.13.0
+            sha256: 9d740f043722c2c400d36d8ca3fd2e56b8b4438c2dc52e4070111a91194537b8
+    env:
+      RELEASE: https://github.com/neovim/neovim/releases/download/${{ matrix.version }}
+      SHA256: ${{ matrix.sha256 }}
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: scope.nvim
           persist-credentials: false
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: nvim-lua/plenary.nvim
           ref: 74b06c6c75e4eeb3108ec01852001636d85a932b
           path: plenary.nvim
           persist-credentials: false
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: nvim-telescope/telescope.nvim
           ref: 1e1bab730218eaf97fce743be3f56e51075928ac
           path: telescope.nvim
           persist-credentials: false
-      - uses: rhysd/action-setup-vim@febef33995d6649302e9d88dda81e071b68f16a7 # v1.6.1
-        if: runner.os != 'Windows'
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          neovim: true
-          version: ${{ matrix.version }}
-      - name: Install Neovim with the native Windows zip extractor
+          repository: stevearc/resession.nvim
+          ref: da1ae75c18a7ca833f3b09548c202dfd7f5bf4ac
+          path: resession.nvim
+          persist-credentials: false
+      - name: Verify and install Neovim on Linux and macOS
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          cd "$RUNNER_TEMP"
+          platform=nvim-linux-x86_64
+          if [[ "$RUNNER_OS" == macOS ]]; then platform=nvim-macos-arm64; fi
+          curl --fail --location --retry 3 "$RELEASE/$platform.tar.gz" -o nvim.tar.gz
+          echo "$SHA256  nvim.tar.gz" | shasum -a 256 -c -
+          tar -xzf nvim.tar.gz
+          echo "$RUNNER_TEMP/$platform/bin" >> "$GITHUB_PATH"
+      - name: Verify and install Neovim on Windows
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
           $archive = Join-Path $env:RUNNER_TEMP 'nvim-win64.zip'
-          Invoke-WebRequest 'https://github.com/neovim/neovim/releases/download/${{ matrix.version }}/nvim-win64.zip' -OutFile $archive
+          Invoke-WebRequest "$env:RELEASE/nvim-win64.zip" -OutFile $archive
+          if ((Get-FileHash $archive -Algorithm SHA256).Hash -ne $env:SHA256) {
+            throw 'Neovim archive checksum mismatch'
+          }
           Expand-Archive -Path $archive -DestinationPath $env:RUNNER_TEMP
           Add-Content -Path $env:GITHUB_PATH -Value (Join-Path $env:RUNNER_TEMP 'nvim-win64/bin')
       - name: Run each spec in a fresh Neovim process
@@ -56,13 +91,14 @@ jobs:
         shell: bash
         env:
           TELESCOPE_PATH: ${{ github.workspace }}/telescope.nvim
+          RESESSION_PATH: ${{ github.workspace }}/resession.nvim
         run: |
           nvim --version
           for spec in tests/*_spec.lua; do
-            nvim --headless -u NONE -i NONE --cmd "set rtp+=.,../plenary.nvim" \
-              -c "lua require('plenary.busted').run('$spec')"
+            SCOPE_SPEC="$spec" nvim --headless -u NONE -i NONE -n --cmd "set rtp+=.,../plenary.nvim" \
+              -c "lua require('plenary.busted').run(vim.env.SCOPE_SPEC)"
           done
       - name: Stress tab ownership and visibility across 100 cycles
         working-directory: scope.nvim
         shell: bash
-        run: nvim --headless -u NONE -i NONE -n -l scripts/stress.lua --verify
+        run: nvim --headless -u NONE -i NONE -n -l scripts/stress.lua

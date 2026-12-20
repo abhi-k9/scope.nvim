@@ -101,9 +101,17 @@ local function cycle(i)
         return drained
     end, 1))
     assert(#api.nvim_list_tabpages() == 10 and #api.nvim_list_bufs() == 1000)
-    assert(#scope.buffers() == 100)
+    local live = scope.snapshot()
+    for tab, group in pairs(live) do
+        assert(#group == 100)
+        local seen = {}
+        for _, buf in ipairs(group) do
+            assert(not seen[buf] and owners[buf] == tab, "wrong ownership after closing the temporary tab")
+            seen[buf] = true
+        end
+    end
     for tab in pairs(core.cache) do
-        assert(api.nvim_tabpage_is_valid(tab))
+        assert(live[tab], "closed tab remained cached")
     end
 end
 
@@ -193,7 +201,4 @@ for _ = 1, 100 do
     api.nvim_buf_delete(b, { force = true })
 end
 io.write("dead IDs retained after 100 inactive wipes = ", #core.cache[tab] - initial, "\n")
--- Keep historical comparisons possible even when the old code leaks IDs.
-if arg[1] == "--verify" then
-    assert(#core.cache[tab] == initial, "wiped buffer IDs remained in the inactive tab")
-end
+assert(#core.cache[tab] == initial, "wiped buffer IDs remained in the inactive tab")

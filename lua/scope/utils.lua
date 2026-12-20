@@ -1,5 +1,15 @@
 local U = {}
 
+-- Some Neovim versions coerce fractional handles to integers. Never use
+-- that conversion for a membership lookup or a destructive operation.
+function U.valid_id(id)
+    return type(id) == "number" and id > 0 and id % 1 == 0 and id <= 2147483647
+end
+
+function U.destructive_hide(policy)
+    return policy == "wipe" or policy == "delete" or policy == "unload"
+end
+
 ---Return the live listed buffer IDs, including listed buffers with no window.
 ---TabLeave scans every buffer, so use the native buflisted() predicate for this hot path.
 ---@return integer[]
@@ -86,8 +96,8 @@ function U.resolver(current, include, buffers)
 
     -- A later callback can also invalidate a file resolved in an earlier
     -- group. Only recheck names across operations that can run callbacks.
-    local function intact(after_unlist)
-        if may_have_changed or after_unlist then
+    local function intact(after_events)
+        if may_have_changed or after_events then
             for buf, name in pairs(expected) do
                 if not vim.api.nvim_buf_is_valid(buf) or vim.api.nvim_buf_get_name(buf) ~= name then
                     return false

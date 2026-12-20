@@ -237,4 +237,36 @@ describe("session state", function()
             assert.same({ vim.fn.bufnr(inner) }, require("scope.utils").get_valid_buffers())
         end)
     end
+
+    it("validates the last tab before resolving any paths", function()
+        local session = require("scope.session")
+        local file = test_utils.temp_file("invalid-state.txt")
+        local before = require("scope").snapshot()
+        for _, invalid in ipairs({ false, "1", -1, 1.5, {}, vim.NIL }) do
+            local state = vim.json.encode({ cache = { { file } }, last_tab = invalid })
+            assert.has_error(function()
+                session.deserialize_state(state)
+            end)
+        end
+        assert.same(before, require("scope").snapshot())
+        assert.equals(-1, vim.fn.bufnr(file))
+    end)
+
+    it("runs enter hooks and repairs flags even when the initial lists match", function()
+        vim.cmd.edit(test_utils.temp_file("kept.txt"))
+        local buf = vim.api.nvim_get_current_buf()
+        local called = false
+        require("scope").setup({
+            hooks = {
+                pre_tab_enter = function()
+                    called = true
+                    vim.bo[buf].buflisted = false
+                end,
+            },
+        })
+        local session = require("scope.session")
+        assert.is_true(session.deserialize_state(session.serialize_state()))
+        assert.is_true(called)
+        assert.is_true(vim.bo[buf].buflisted)
+    end)
 end)
